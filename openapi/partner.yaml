@@ -1,0 +1,982 @@
+openapi: 3.1.0
+info:
+  title: Universal API, Partner API (B2B platforms)
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    One integration for every hotel of every connected channel manager.
+
+    * Prices are the hotel's **net** B2B price. Apply your own markup on your side.
+    * Searches read only our database; they never wait on a channel manager.
+    * Bookings are created `pending`, then become `confirmed` or `rejected` when the hotel's
+      channel manager answers. You are notified by signed webhook.
+    * The hotel invoices you. No payment or card data passes through the API.
+    * POST /bookings and POST /bookings/{id}/cancel require an `Idempotency-Key` header.
+    * Every error has the shape `{ "error": { "code", "message", "details", "requestId" } }`.
+servers:
+  - url: /v1
+    description: This deployment (local, sandbox or production; see the integration guide for base URLs)
+security:
+  - ApiKey: []
+tags:
+  - name: Content
+    description: Hotels, room types, rate plans and the raw ARI calendar
+  - name: Search
+    description: Availability search and offers
+  - name: Bookings
+    description: Create, read and cancel bookings
+  - name: Operations
+    description: Health and readiness
+
+paths:
+  /health:
+    get:
+      tags: [Operations]
+      operationId: health
+      summary: Liveness, no key needed
+      security: []
+      responses:
+        '200':
+          description: The process is alive
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Health'
+  /ready:
+    get:
+      tags: [Operations]
+      operationId: ready
+      summary: Readiness (database and Redis), no key needed
+      security: []
+      responses:
+        '200':
+          description: Ready
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Health'
+        '503':
+          description: A dependency is down
+          content:
+            application/json:
+              schema:
+                $ref: './components.yaml#/components/schemas/Health'
+
+  /properties:
+    get:
+      tags: [Content]
+      operationId: listProperties
+      summary: Hotels you can sell
+      parameters:
+        - name: countryCode
+          in: query
+          schema:
+            type: string
+            pattern: '^[A-Z]{2}$'
+        - name: city
+          in: query
+          description: Case-insensitive exact match
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: updatedSince
+          in: query
+          description: Only hotels whose content changed at or after this time
+          schema:
+            type: string
+            format: date-time
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of hotels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PropertySummary'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /properties/{propertyId}:
+    parameters:
+      - $ref: '#/components/parameters/PropertyId'
+    get:
+      tags: [Content]
+      operationId: getProperty
+      summary: Hotel details with active room types and rate plans
+      responses:
+        '200':
+          description: The hotel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropertyDetails'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /properties/{propertyId}/ari:
+    parameters:
+      - $ref: '#/components/parameters/PropertyId'
+    get:
+      tags: [Content]
+      operationId: getPropertyAri
+      summary: Raw ARI calendar, at most 31 days per call
+      description: For partners that cache data. Searching with GET /availability is preferred.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            $ref: './components.yaml#/components/schemas/Date'
+        - name: to
+          in: query
+          required: true
+          description: Inclusive
+          schema:
+            $ref: './components.yaml#/components/schemas/Date'
+      responses:
+        '200':
+          description: Calendar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AriCalendar'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /availability:
+    get:
+      tags: [Search]
+      operationId: searchAvailability
+      summary: Search offers
+      description: |
+        Every room in a search has the same occupancy (`adults` and `childAges` are per room).
+        Stays are at most 30 nights. `checkIn` must be today or later in the hotel's time zone
+        and within its ARI horizon; a hotel outside that window simply has no offers.
+        Children are allowed within room capacity and do not change the price.
+      parameters:
+        - name: propertyIds
+          in: query
+          required: true
+          description: Comma-separated property ids, at most 50
+          schema:
+            type: string
+            pattern: '^[a-z]+_[0-9a-z]+(,[a-z]+_[0-9a-z]+){0,49}$'
+        - name: checkIn
+          in: query
+          required: true
+          schema:
+            $ref: './components.yaml#/components/schemas/Date'
+        - name: checkOut
+          in: query
+          required: true
+          schema:
+            $ref: './components.yaml#/components/schemas/Date'
+        - name: adults
+          in: query
+          required: true
+          description: Adults per room
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+        - name: childAges
+          in: query
+          required: false
+          description: Comma-separated ages of the children per room, for example 4,9
+          schema:
+            type: string
+            pattern: '^(1[0-7]|[0-9])(,(1[0-7]|[0-9])){0,5}$'
+        - name: rooms
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5
+            default: 1
+      responses:
+        '200':
+          description: Offers, grouped by hotel
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /bookings:
+    get:
+      tags: [Bookings]
+      operationId: listBookings
+      summary: Your bookings, newest first
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/BookingStatus'
+        - name: createdFrom
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: createdTo
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Booking'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+    post:
+      tags: [Bookings]
+      operationId: createBooking
+      summary: Book an offer
+      description: |
+        The availability and the price are checked again. If the total differs from
+        `expectedTotal` the answer is 409 price_changed with `details.currentTotal`.
+        The booking is created `pending`; wait for booking.confirmed or booking.rejected.
+      parameters:
+        - $ref: './components.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingInput'
+      responses:
+        '201':
+          description: Booking created, pending the hotel's answer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './components.yaml#/components/responses/Unprocessable'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /bookings/{bookingId}:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    get:
+      tags: [Bookings]
+      operationId: getBooking
+      summary: One of your bookings
+      responses:
+        '200':
+          description: The booking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /bookings/{bookingId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/BookingId'
+    post:
+      tags: [Bookings]
+      operationId: cancelBooking
+      summary: Cancel a confirmed booking
+      description: |
+        Allowed only from `confirmed`. The penalty is computed now with the policy copied at booking
+        time and today's date in the hotel's time zone. The booking becomes `cancel_pending`, then
+        `cancelled` when the channel manager confirms (booking.cancelled webhook).
+      parameters:
+        - $ref: './components.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Cancellation requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        '422':
+          $ref: './components.yaml#/components/responses/Unprocessable'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+webhooks:
+  booking.confirmed:
+    post:
+      operationId: webhookBookingConfirmed
+      summary: The hotel confirmed the booking
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingWebhookEvent'
+      responses:
+        '200':
+          description: Received
+  booking.rejected:
+    post:
+      operationId: webhookBookingRejected
+      summary: The hotel could not accept the booking
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingWebhookEvent'
+      responses:
+        '200':
+          description: Received
+  booking.cancelled:
+    post:
+      operationId: webhookBookingCancelled
+      summary: The cancellation is done; carries the penalty
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingWebhookEvent'
+      responses:
+        '200':
+          description: Received
+  booking.cancel_rejected:
+    post:
+      operationId: webhookBookingCancelRejected
+      summary: The hotel refused the cancellation; the booking stays confirmed
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingWebhookEvent'
+      responses:
+        '200':
+          description: Received
+
+components:
+  securitySchemes:
+    ApiKey:
+      $ref: './components.yaml#/components/securitySchemes/ApiKey'
+  parameters:
+    PropertyId:
+      name: propertyId
+      in: path
+      required: true
+      schema:
+        $ref: './components.yaml#/components/schemas/Id'
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        $ref: './components.yaml#/components/schemas/Id'
+    WebhookEvent:
+      name: X-UA-Event
+      in: header
+      required: true
+      schema:
+        type: string
+    WebhookDeliveryId:
+      name: X-UA-Delivery-Id
+      in: header
+      required: true
+      description: Same value on every retry of one delivery. Dedupe on it.
+      schema:
+        type: string
+    WebhookSignature:
+      name: X-UA-Signature
+      in: header
+      required: true
+      description: '`t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` with your webhook secret.'
+      schema:
+        type: string
+
+  schemas:
+    PropertySummary:
+      type: object
+      required:
+        [
+          id,
+          name,
+          countryCode,
+          city,
+          address,
+          latitude,
+          longitude,
+          starRating,
+          currency,
+          timezone,
+          updatedAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        countryCode:
+          type: string
+        city:
+          type: string
+        address:
+          type: [string, 'null']
+        latitude:
+          type: [number, 'null']
+        longitude:
+          type: [number, 'null']
+        starRating:
+          type: [integer, 'null']
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        timezone:
+          type: string
+        updatedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    PropertyDetails:
+      allOf:
+        - $ref: '#/components/schemas/PropertySummary'
+        - type: object
+          required: [description, photos, amenities, roomTypes, ratePlans]
+          properties:
+            description:
+              type: [string, 'null']
+            photos:
+              type: array
+              items:
+                type: string
+                format: uri
+            amenities:
+              type: array
+              items:
+                type: string
+            roomTypes:
+              type: array
+              items:
+                $ref: '#/components/schemas/RoomType'
+            ratePlans:
+              type: array
+              items:
+                $ref: '#/components/schemas/RatePlan'
+    RoomType:
+      type: object
+      required: [id, name, maxAdults, maxChildren, maxOccupancy]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        maxAdults:
+          type: integer
+        maxChildren:
+          type: integer
+        maxOccupancy:
+          type: integer
+    RatePlan:
+      type: object
+      required: [id, name, mealPlan, currency, cancellationPolicy, roomTypeIds]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        mealPlan:
+          $ref: './components.yaml#/components/schemas/MealPlan'
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        cancellationPolicy:
+          $ref: './components.yaml#/components/schemas/CancellationPolicy'
+        roomTypeIds:
+          type: array
+          items:
+            $ref: './components.yaml#/components/schemas/Id'
+
+    AriCalendar:
+      type: object
+      required: [propertyId, from, to, roomTypes]
+      additionalProperties: false
+      properties:
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        from:
+          $ref: './components.yaml#/components/schemas/Date'
+        to:
+          $ref: './components.yaml#/components/schemas/Date'
+        roomTypes:
+          type: array
+          items:
+            type: object
+            required: [roomTypeId, availability, ratePlans]
+            additionalProperties: false
+            properties:
+              roomTypeId:
+                $ref: './components.yaml#/components/schemas/Id'
+              availability:
+                type: array
+                description: Dates without a row have no availability (0)
+                items:
+                  type: object
+                  required: [date, count]
+                  additionalProperties: false
+                  properties:
+                    date:
+                      $ref: './components.yaml#/components/schemas/Date'
+                    count:
+                      type: integer
+              ratePlans:
+                type: array
+                items:
+                  type: object
+                  required: [ratePlanId, currency, rates, restrictions]
+                  additionalProperties: false
+                  properties:
+                    ratePlanId:
+                      $ref: './components.yaml#/components/schemas/Id'
+                    currency:
+                      $ref: './components.yaml#/components/schemas/Currency'
+                    rates:
+                      type: array
+                      items:
+                        type: object
+                        required: [date, adults, amount]
+                        additionalProperties: false
+                        properties:
+                          date:
+                            $ref: './components.yaml#/components/schemas/Date'
+                          adults:
+                            type: integer
+                          amount:
+                            $ref: './components.yaml#/components/schemas/Amount'
+                    restrictions:
+                      type: array
+                      items:
+                        type: object
+                        required:
+                          [date, closed, closedToArrival, closedToDeparture, minStay, maxStay]
+                        additionalProperties: false
+                        properties:
+                          date:
+                            $ref: './components.yaml#/components/schemas/Date'
+                          closed:
+                            type: boolean
+                          closedToArrival:
+                            type: boolean
+                          closedToDeparture:
+                            type: boolean
+                          minStay:
+                            type: [integer, 'null']
+                          maxStay:
+                            type: [integer, 'null']
+
+    OfferPenalty:
+      type: object
+      required: [type, value, amount]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [nights, percent]
+        value:
+          type: integer
+        amount:
+          $ref: './components.yaml#/components/schemas/Amount'
+    OfferCancellationPolicy:
+      type: object
+      required: [freeUntil, penalty]
+      additionalProperties: false
+      properties:
+        freeUntil:
+          description: Last hotel-local date on which cancelling is free; null for non-refundable
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Date'
+            - type: 'null'
+        penalty:
+          $ref: '#/components/schemas/OfferPenalty'
+    Offer:
+      type: object
+      required:
+        [
+          offerId,
+          roomType,
+          ratePlan,
+          available,
+          rooms,
+          nightlyPrices,
+          total,
+          cancellationPolicy,
+          dataUpdatedAt,
+          expiresAt,
+        ]
+      additionalProperties: false
+      properties:
+        offerId:
+          type: string
+          description: Opaque signed token; pass it to POST /bookings before expiresAt
+        roomType:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: './components.yaml#/components/schemas/Id'
+            name:
+              type: string
+        ratePlan:
+          type: object
+          required: [id, name, mealPlan]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: './components.yaml#/components/schemas/Id'
+            name:
+              type: string
+            mealPlan:
+              $ref: './components.yaml#/components/schemas/MealPlan'
+        available:
+          type: integer
+          description: Lowest room count over the stay
+        rooms:
+          type: integer
+        nightlyPrices:
+          type: array
+          description: Net price per room per night
+          items:
+            $ref: './components.yaml#/components/schemas/NightlyPrice'
+        total:
+          $ref: './components.yaml#/components/schemas/Money'
+        cancellationPolicy:
+          $ref: '#/components/schemas/OfferCancellationPolicy'
+        dataUpdatedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        expiresAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    SearchResult:
+      type: object
+      required: [checkIn, checkOut, adults, childAges, rooms, properties]
+      additionalProperties: false
+      properties:
+        checkIn:
+          $ref: './components.yaml#/components/schemas/Date'
+        checkOut:
+          $ref: './components.yaml#/components/schemas/Date'
+        adults:
+          type: integer
+        childAges:
+          $ref: './components.yaml#/components/schemas/ChildAges'
+        rooms:
+          type: integer
+        properties:
+          type: array
+          description: Requested hotels that are visible to you; unknown ids are left out
+          items:
+            type: object
+            required: [propertyId, currency, offers]
+            additionalProperties: false
+            properties:
+              propertyId:
+                $ref: './components.yaml#/components/schemas/Id'
+              currency:
+                $ref: './components.yaml#/components/schemas/Currency'
+              offers:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Offer'
+
+    CreateBookingInput:
+      type: object
+      required: [offerId, expectedTotal, rooms]
+      additionalProperties: false
+      properties:
+        offerId:
+          type: string
+          minLength: 10
+          maxLength: 2048
+        expectedTotal:
+          $ref: './components.yaml#/components/schemas/Money'
+        rooms:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: One entry per room; occupancy must match the offer
+          items:
+            type: object
+            required: [guestName, adults]
+            additionalProperties: false
+            properties:
+              guestName:
+                type: string
+                minLength: 1
+                maxLength: 200
+              adults:
+                type: integer
+                minimum: 1
+                maximum: 20
+              childAges:
+                $ref: './components.yaml#/components/schemas/ChildAges'
+        partnerReference:
+          type: string
+          maxLength: 100
+        specialRequests:
+          type: string
+          maxLength: 2000
+    Booking:
+      type: object
+      required:
+        [
+          id,
+          status,
+          property,
+          roomType,
+          ratePlan,
+          checkIn,
+          checkOut,
+          rooms,
+          total,
+          cancellationPolicy,
+          penalty,
+          partnerReference,
+          hotelReservationCode,
+          specialRequests,
+          rejectionReason,
+          createdAt,
+          confirmedAt,
+          cancelledAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        status:
+          $ref: './components.yaml#/components/schemas/BookingStatus'
+        property:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: './components.yaml#/components/schemas/Id'
+            name:
+              type: string
+        roomType:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: './components.yaml#/components/schemas/Id'
+            name:
+              type: string
+        ratePlan:
+          type: object
+          required: [id, name, mealPlan]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: './components.yaml#/components/schemas/Id'
+            name:
+              type: string
+            mealPlan:
+              $ref: './components.yaml#/components/schemas/MealPlan'
+        checkIn:
+          $ref: './components.yaml#/components/schemas/Date'
+        checkOut:
+          $ref: './components.yaml#/components/schemas/Date'
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [guestName, adults, childAges, nightlyPrices]
+            additionalProperties: false
+            properties:
+              guestName:
+                type: string
+              adults:
+                type: integer
+              childAges:
+                $ref: './components.yaml#/components/schemas/ChildAges'
+              nightlyPrices:
+                type: array
+                items:
+                  $ref: './components.yaml#/components/schemas/NightlyPrice'
+        total:
+          $ref: './components.yaml#/components/schemas/Money'
+        cancellationPolicy:
+          $ref: './components.yaml#/components/schemas/CancellationPolicy'
+        penalty:
+          description: Set when a cancellation is requested
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Money'
+            - type: 'null'
+        partnerReference:
+          type: [string, 'null']
+        hotelReservationCode:
+          type: [string, 'null']
+        specialRequests:
+          type: [string, 'null']
+        rejectionReason:
+          type: [string, 'null']
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        confirmedAt:
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        cancelledAt:
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+    BookingWebhookEvent:
+      type: object
+      required: [event, bookingId, partnerReference, status, occurredAt]
+      additionalProperties: false
+      properties:
+        event:
+          type: string
+          enum: [booking.confirmed, booking.rejected, booking.cancelled, booking.cancel_rejected]
+        bookingId:
+          $ref: './components.yaml#/components/schemas/Id'
+        partnerReference:
+          type: [string, 'null']
+        status:
+          $ref: './components.yaml#/components/schemas/BookingStatus'
+        hotelReservationCode:
+          type: [string, 'null']
+          description: booking.confirmed
+        reason:
+          type: [string, 'null']
+          description: booking.rejected and booking.cancel_rejected
+        penalty:
+          description: booking.cancelled
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Money'
+            - type: 'null'
+        occurredAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'

@@ -1,0 +1,10 @@
+node_modules
+.git
+.env
+.env.sim
+coverage
+tests
+docs
+tools
+.github
+.qodo

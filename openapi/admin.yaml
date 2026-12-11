@@ -1,0 +1,1378 @@
+openapi: 3.1.0
+info:
+  title: Universal API, Admin API (staff)
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    Staff operations. Log in with POST /admin/auth/login and send the token as a bearer token.
+    Tokens last 15 minutes.
+
+    * `admin` can do everything.
+    * `support` can read, retry and resync. It cannot create providers or partners, issue or
+      revoke keys, activate or suspend hotels, edit content or record certifications.
+
+    Every write is recorded in the audit log.
+servers:
+  - url: /v1
+    description: This deployment
+security:
+  - StaffJwt: []
+tags:
+  - name: Auth
+    description: Staff login
+  - name: Accounts
+    description: Channel managers, partners and API keys
+  - name: Properties
+    description: Visibility and content of hotels
+  - name: Sync
+    description: Connections, inbound ARI messages and resyncs
+  - name: Bookings
+    description: All bookings across partners
+  - name: Monitoring
+    description: Outbox, alerts and audit log
+  - name: Certification
+    description: Channel manager certification runs (C01 to C14)
+
+paths:
+  /admin/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Staff login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+      responses:
+        '200':
+          description: Token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expiresAt, staff]
+                additionalProperties: false
+                properties:
+                  token:
+                    type: string
+                  expiresAt:
+                    $ref: './components.yaml#/components/schemas/Timestamp'
+                  staff:
+                    $ref: '#/components/schemas/Staff'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/providers:
+    get:
+      tags: [Accounts]
+      operationId: listProviders
+      summary: List channel managers
+      parameters:
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of providers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Provider'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+    post:
+      tags: [Accounts]
+      operationId: createProvider
+      summary: Register a channel manager
+      description: The webhook secret is returned once, in this response only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provider, webhookSecret]
+                additionalProperties: false
+                properties:
+                  provider:
+                    $ref: '#/components/schemas/Provider'
+                  webhookSecret:
+                    type: string
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/providers/{id}/keys:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Accounts]
+      operationId: issueProviderKey
+      summary: Issue an API key to a channel manager
+      description: The key is returned once, in this response only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyInput'
+      responses:
+        '201':
+          description: Issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedKey'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/partners:
+    get:
+      tags: [Accounts]
+      operationId: listPartners
+      summary: List partners
+      parameters:
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of partners
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Partner'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+    post:
+      tags: [Accounts]
+      operationId: createPartner
+      summary: Register a partner
+      description: The webhook secret is returned once, in this response only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartnerInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [partner, webhookSecret]
+                additionalProperties: false
+                properties:
+                  partner:
+                    $ref: '#/components/schemas/Partner'
+                  webhookSecret:
+                    type: string
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/partners/{id}/keys:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Accounts]
+      operationId: issuePartnerKey
+      summary: Issue an API key to a partner
+      description: The key is returned once, in this response only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyInput'
+      responses:
+        '201':
+          description: Issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedKey'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/keys/{id}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Accounts]
+      operationId: revokeKey
+      summary: Revoke an API key
+      responses:
+        '200':
+          description: Revoked (repeating is a no-op)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKey'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/properties:
+    get:
+      tags: [Properties]
+      operationId: listAdminProperties
+      summary: List properties
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/PropertyStatus'
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of properties
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminProperty'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/properties/{id}/activate:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Properties]
+      operationId: activateProperty
+      summary: Make a property visible to partners (when its connection is active)
+      responses:
+        '200':
+          description: Activated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProperty'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/properties/{id}/suspend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Properties]
+      operationId: suspendProperty
+      summary: Hide a property from partners
+      responses:
+        '200':
+          description: Suspended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProperty'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/properties/{id}/content:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Properties]
+      operationId: updatePropertyContent
+      summary: Edit content the channel manager cannot send
+      description: Fields that are sent replace the stored value; omitted fields are unchanged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                description:
+                  type: [string, 'null']
+                  maxLength: 5000
+                photos:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: string
+                    format: uri
+                    maxLength: 2048
+                    pattern: '^https?://'
+                amenities:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProperty'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/connections/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Sync]
+      operationId: getConnection
+      summary: Mapping, horizon, last message and message counts of a connection
+      responses:
+        '200':
+          description: The connection
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionDetails'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/connections/{id}/resync:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Sync]
+      operationId: resyncConnection
+      summary: Ask the channel manager to resend product and ARI (resync.requested webhook)
+      responses:
+        '202':
+          description: Webhook queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deliveryId]
+                additionalProperties: false
+                properties:
+                  deliveryId:
+                    $ref: './components.yaml#/components/schemas/Id'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/messages:
+    get:
+      tags: [Sync]
+      operationId: listMessages
+      summary: Inbound ARI message log, newest first
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/MessageStatus'
+        - name: connectionId
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/Id'
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of messages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminMessage'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/messages/{id}/retry:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Sync]
+      operationId: retryMessage
+      summary: Re-run a failed message
+      responses:
+        '202':
+          description: Queued again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminMessage'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/bookings:
+    get:
+      tags: [Bookings]
+      operationId: listAdminBookings
+      summary: All bookings, newest first
+      parameters:
+        - name: status
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/BookingStatus'
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of bookings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminBooking'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/webhook-deliveries:
+    get:
+      tags: [Monitoring]
+      operationId: listDeliveries
+      summary: Outbound webhook outbox, newest first
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, delivered, failed]
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Delivery'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/webhook-deliveries/{id}/retry:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Monitoring]
+      operationId: retryDelivery
+      summary: Send a failed delivery again now
+      responses:
+        '202':
+          description: Queued again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/alerts:
+    get:
+      tags: [Monitoring]
+      operationId: listAlerts
+      summary: Current alerts
+      description: >-
+        Failed messages, failed deliveries, bookings past the provider's ack timeout, and
+        connections with a short horizon or stale messages.
+      responses:
+        '200':
+          description: Alerts, most severe first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alert'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/certifications:
+    get:
+      tags: [Certification]
+      operationId: listCertifications
+      summary: Certification runs, newest first
+      parameters:
+        - name: providerId
+          in: query
+          schema:
+            $ref: './components.yaml#/components/schemas/Id'
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CertificationRun'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+    post:
+      tags: [Certification]
+      operationId: startCertification
+      summary: Start a certification run with cases C01 to C14
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [providerId, environment]
+              additionalProperties: false
+              properties:
+                providerId:
+                  $ref: './components.yaml#/components/schemas/Id'
+                environment:
+                  type: string
+                  enum: [test, live]
+      responses:
+        '201':
+          description: Started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificationRun'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/certifications/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Certification]
+      operationId: getCertification
+      summary: One certification run
+      responses:
+        '200':
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificationRun'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/certifications/{id}/cases/{caseCode}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: caseCode
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^C(0[1-9]|1[0-4])$'
+    patch:
+      tags: [Certification]
+      operationId: recordCertificationCase
+      summary: Record the result of one case
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [result]
+              additionalProperties: false
+              properties:
+                result:
+                  type: string
+                  enum: [pending, pass, fail]
+                evidence:
+                  type: [string, 'null']
+                  maxLength: 10000
+      responses:
+        '200':
+          description: The run after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificationRun'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /admin/audit-logs:
+    get:
+      tags: [Monitoring]
+      operationId: listAuditLogs
+      summary: Audit log, newest first
+      parameters:
+        - name: entity
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: entityId
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLog'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    StaffJwt:
+      $ref: './components.yaml#/components/securitySchemes/StaffJwt'
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: './components.yaml#/components/schemas/Id'
+
+  schemas:
+    NullableTimestamp:
+      oneOf:
+        - $ref: './components.yaml#/components/schemas/Timestamp'
+        - type: 'null'
+    NullableDate:
+      oneOf:
+        - $ref: './components.yaml#/components/schemas/Date'
+        - type: 'null'
+    WebhookUrl:
+      type: [string, 'null']
+      format: uri
+      maxLength: 2048
+      pattern: '^https?://'
+      description: Must be https in production
+    Staff:
+      type: object
+      required: [id, email, role]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        email:
+          type: string
+        role:
+          type: string
+          enum: [admin, support]
+
+    ProviderInput:
+      type: object
+      required: [name, code]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        code:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{1,49}$'
+          description: Short unique slug, for example exely
+        webhookUrl:
+          $ref: '#/components/schemas/WebhookUrl'
+        ackTimeoutMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+          default: 15
+    Provider:
+      type: object
+      required: [id, name, code, status, webhookUrl, ackTimeoutMinutes, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        code:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended]
+        webhookUrl:
+          type: [string, 'null']
+        ackTimeoutMinutes:
+          type: integer
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+
+    PartnerInput:
+      type: object
+      required: [name, legalName, taxId, billingEmail]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        legalName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        taxId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        billingEmail:
+          type: string
+          format: email
+          maxLength: 254
+        webhookUrl:
+          $ref: '#/components/schemas/WebhookUrl'
+    Partner:
+      type: object
+      required: [id, name, legalName, taxId, billingEmail, status, webhookUrl, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        legalName:
+          type: string
+        taxId:
+          type: string
+        billingEmail:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended]
+        webhookUrl:
+          type: [string, 'null']
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+
+    KeyInput:
+      type: object
+      required: [environment]
+      additionalProperties: false
+      properties:
+        environment:
+          type: string
+          enum: [test, live]
+    ApiKey:
+      type: object
+      required:
+        [id, ownerType, ownerId, environment, keyPrefix, scopes, lastUsedAt, revokedAt, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        ownerType:
+          type: string
+          enum: [provider, partner]
+        ownerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        environment:
+          type: string
+          enum: [test, live]
+        keyPrefix:
+          type: string
+          description: First characters of the key, for display only
+        scopes:
+          type: array
+          items:
+            type: string
+        lastUsedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        revokedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    IssuedKey:
+      type: object
+      required: [key, apiKey]
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ApiKey'
+        apiKey:
+          type: string
+          description: The full key. Shown once; store it now.
+
+    AdminProperty:
+      type: object
+      required:
+        [
+          id,
+          name,
+          countryCode,
+          city,
+          currency,
+          timezone,
+          status,
+          content,
+          connection,
+          createdAt,
+          updatedAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        countryCode:
+          type: string
+        city:
+          type: string
+        currency:
+          type: string
+        timezone:
+          type: string
+        status:
+          $ref: './components.yaml#/components/schemas/PropertyStatus'
+        content:
+          type: object
+          properties:
+            description:
+              type: [string, 'null']
+            photos:
+              type: array
+              items:
+                type: string
+            amenities:
+              type: array
+              items:
+                type: string
+        connection:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, providerId, propertyCode, status]
+              additionalProperties: false
+              properties:
+                id:
+                  $ref: './components.yaml#/components/schemas/Id'
+                providerId:
+                  $ref: './components.yaml#/components/schemas/Id'
+                propertyCode:
+                  type: string
+                status:
+                  $ref: './components.yaml#/components/schemas/ConnectionStatus'
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+
+    ConnectionDetails:
+      type: object
+      required:
+        [
+          id,
+          propertyId,
+          providerId,
+          propertyCode,
+          status,
+          horizonDate,
+          lastMessageAt,
+          connectedAt,
+          disconnectedAt,
+          mappings,
+          messageCounts,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        providerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyCode:
+          type: string
+        status:
+          $ref: './components.yaml#/components/schemas/ConnectionStatus'
+        horizonDate:
+          $ref: '#/components/schemas/NullableDate'
+        lastMessageAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        connectedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        disconnectedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        mappings:
+          type: array
+          items:
+            type: object
+            required: [entityType, code, internalId]
+            additionalProperties: false
+            properties:
+              entityType:
+                type: string
+                enum: [room_type, rate_plan]
+              code:
+                type: string
+              internalId:
+                $ref: './components.yaml#/components/schemas/Id'
+        messageCounts:
+          type: object
+          required: [received, processing, processed, failed]
+          additionalProperties: false
+          properties:
+            received:
+              type: integer
+            processing:
+              type: integer
+            processed:
+              type: integer
+            failed:
+              type: integer
+
+    AdminMessage:
+      type: object
+      required:
+        [
+          id,
+          providerId,
+          connectionId,
+          messageId,
+          type,
+          status,
+          appliedCount,
+          skippedCount,
+          error,
+          sentAt,
+          receivedAt,
+          processedAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        providerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        connectionId:
+          $ref: './components.yaml#/components/schemas/Id'
+        messageId:
+          type: string
+        type:
+          type: string
+        status:
+          $ref: './components.yaml#/components/schemas/MessageStatus'
+        appliedCount:
+          type: integer
+        skippedCount:
+          type: integer
+        error:
+          type: [object, 'null']
+        sentAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        receivedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        processedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+
+    AdminBooking:
+      type: object
+      required: [booking, partnerId, providerId, connectionId, ackDueAt]
+      additionalProperties: false
+      properties:
+        booking:
+          $ref: './partner.yaml#/components/schemas/Booking'
+        partnerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        providerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        connectionId:
+          $ref: './components.yaml#/components/schemas/Id'
+        ackDueAt:
+          description: When a pending or cancel_pending booking passes the provider's ack timeout
+          $ref: '#/components/schemas/NullableTimestamp'
+
+    Delivery:
+      type: object
+      required:
+        [
+          id,
+          targetType,
+          targetId,
+          event,
+          status,
+          attempts,
+          nextAttemptAt,
+          lastError,
+          deliveredAt,
+          bookingId,
+          payload,
+          createdAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        targetType:
+          type: string
+          enum: [provider, partner]
+        targetId:
+          $ref: './components.yaml#/components/schemas/Id'
+        event:
+          type: string
+        status:
+          type: string
+          enum: [pending, delivered, failed]
+        attempts:
+          type: integer
+        nextAttemptAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        lastError:
+          type: [string, 'null']
+        deliveredAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        bookingId:
+          type: [string, 'null']
+        payload:
+          type: object
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+
+    Alert:
+      type: object
+      required: [type, severity, message, entity, entityId, since, details]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            [
+              message_failed,
+              delivery_failed,
+              booking_ack_timeout,
+              connection_short_horizon,
+              connection_stale,
+            ]
+        severity:
+          type: string
+          enum: [critical, warning]
+        message:
+          type: string
+        entity:
+          type: string
+        entityId:
+          type: string
+        since:
+          $ref: '#/components/schemas/NullableTimestamp'
+        details:
+          type: object
+
+    CertificationCase:
+      type: object
+      required: [caseCode, title, result, evidence, checkedBy, updatedAt]
+      additionalProperties: false
+      properties:
+        caseCode:
+          type: string
+        title:
+          type: string
+        result:
+          type: string
+          enum: [pending, pass, fail]
+        evidence:
+          type: [string, 'null']
+        checkedBy:
+          type: [string, 'null']
+        updatedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    CertificationRun:
+      type: object
+      required: [id, providerId, environment, status, startedAt, completedAt, cases]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        providerId:
+          $ref: './components.yaml#/components/schemas/Id'
+        environment:
+          type: string
+          enum: [test, live]
+        status:
+          type: string
+          enum: [in_progress, passed, failed]
+        startedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        completedAt:
+          $ref: '#/components/schemas/NullableTimestamp'
+        cases:
+          type: array
+          items:
+            $ref: '#/components/schemas/CertificationCase'
+
+    AuditLog:
+      type: object
+      required: [id, actor, action, entity, entityId, before, after, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        actor:
+          type: string
+        action:
+          type: string
+        entity:
+          type: string
+        entityId:
+          type: [string, 'null']
+        before:
+          type: [object, 'null']
+        after:
+          type: [object, 'null']
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'

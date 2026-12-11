@@ -1,0 +1,402 @@
+// Universal API data model. Each table has exactly one owning module (see src/modules/*).
+// Table and column names are snake_case; money is NUMERIC(12,2); stay dates are DATE.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------- mapping
+
+model Provider {
+  id                String       @id
+  name              String
+  code              String       @unique
+  status            String       @default("active") // active | suspended
+  webhookUrl        String?      @map("webhook_url")
+  webhookSecretEnc  String       @map("webhook_secret_enc")
+  ackTimeoutMinutes Int          @default(15) @map("ack_timeout_minutes")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  connections       Connection[]
+
+  @@map("providers")
+}
+
+model Connection {
+  id             String        @id
+  propertyId     String        @map("property_id")
+  providerId     String        @map("provider_id")
+  propertyCode   String        @map("property_code")
+  status         String        @default("active") // active | disconnected
+  horizonDate    DateTime?     @map("horizon_date") @db.Date
+  lastMessageAt  DateTime?     @map("last_message_at") @db.Timestamptz(3)
+  connectedAt    DateTime      @default(now()) @map("connected_at") @db.Timestamptz(3)
+  disconnectedAt DateTime?     @map("disconnected_at") @db.Timestamptz(3)
+  property       Property      @relation(fields: [propertyId], references: [id])
+  provider       Provider      @relation(fields: [providerId], references: [id])
+  externalRefs   ExternalRef[]
+
+  // Partial unique (property_id) WHERE status = 'active' is added in SQL in the migration.
+  @@unique([providerId, propertyCode])
+  @@index([propertyId])
+  @@index([status, lastMessageAt])
+  @@map("connections")
+}
+
+model ExternalRef {
+  id           String     @id
+  connectionId String     @map("connection_id")
+  entityType   String     @map("entity_type") // room_type | rate_plan
+  code         String
+  internalId   String     @map("internal_id")
+  connection   Connection @relation(fields: [connectionId], references: [id])
+
+  @@unique([connectionId, entityType, code])
+  @@index([internalId])
+  @@map("external_refs")
+}
+
+// ---------------------------------------------------------------- partners
+
+model Partner {
+  id               String   @id
+  name             String
+  legalName        String   @map("legal_name")
+  taxId            String   @map("tax_id")
+  billingEmail     String   @map("billing_email")
+  status           String   @default("active") // active | suspended
+  webhookUrl       String?  @map("webhook_url")
+  webhookSecretEnc String   @map("webhook_secret_enc")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("partners")
+}
+
+// ---------------------------------------------------------------- access
+
+model ApiKey {
+  id          String    @id
+  ownerType   String    @map("owner_type") // provider | partner
+  ownerId     String    @map("owner_id")
+  environment String // test | live
+  keyPrefix   String    @map("key_prefix")
+  keyHash     String    @unique @map("key_hash")
+  scopes      String[]
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([ownerType, ownerId])
+  @@map("api_keys")
+}
+
+model StaffUser {
+  id           String    @id
+  email        String    @unique
+  role         String // admin | support
+  passwordHash String    @map("password_hash")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("staff_users")
+}
+
+// ---------------------------------------------------------------- catalog
+
+model Property {
+  id          String       @id
+  name        String
+  countryCode String       @map("country_code")
+  city        String
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  starRating  Int?         @map("star_rating")
+  currency    String
+  timezone    String
+  description String?
+  content     Json         @default("{}")
+  status      String       @default("pending") // pending | active | suspended
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+  roomTypes   RoomType[]
+  ratePlans   RatePlan[]
+  connections Connection[]
+
+  @@index([status, countryCode])
+  @@index([updatedAt])
+  @@map("properties")
+}
+
+model RoomType {
+  id           String             @id
+  propertyId   String             @map("property_id")
+  name         String
+  maxAdults    Int                @map("max_adults")
+  maxChildren  Int                @map("max_children")
+  maxOccupancy Int                @map("max_occupancy")
+  status       String             @default("active") // active | inactive
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  property     Property           @relation(fields: [propertyId], references: [id])
+  ratePlans    RatePlanRoomType[]
+
+  @@index([propertyId])
+  @@map("room_types")
+}
+
+model RatePlan {
+  id                 String             @id
+  propertyId         String             @map("property_id")
+  name               String
+  mealPlan           String             @map("meal_plan") // RO | BB | HB | FB | AI
+  currency           String
+  cancellationPolicy Json               @map("cancellation_policy")
+  status             String             @default("active") // active | inactive
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  property           Property           @relation(fields: [propertyId], references: [id])
+  roomTypes          RatePlanRoomType[]
+
+  @@index([propertyId])
+  @@map("rate_plans")
+}
+
+model RatePlanRoomType {
+  ratePlanId String   @map("rate_plan_id")
+  roomTypeId String   @map("room_type_id")
+  ratePlan   RatePlan @relation(fields: [ratePlanId], references: [id])
+  roomType   RoomType @relation(fields: [roomTypeId], references: [id])
+
+  @@id([ratePlanId, roomTypeId])
+  @@index([roomTypeId])
+  @@map("rate_plan_room_types")
+}
+
+// ---------------------------------------------------------------- ari
+// Written in bulk with raw SQL (INSERT ... SELECT FROM unnest ... ON CONFLICT ... WHERE newer).
+
+model Availability {
+  roomTypeId      String   @map("room_type_id")
+  date            DateTime @db.Date
+  count           Int
+  sourceUpdatedAt DateTime @map("source_updated_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([roomTypeId, date])
+  @@map("availability")
+}
+
+model Rate {
+  roomTypeId      String   @map("room_type_id")
+  ratePlanId      String   @map("rate_plan_id")
+  date            DateTime @db.Date
+  adults          Int
+  amount          Decimal  @db.Decimal(12, 2)
+  sourceUpdatedAt DateTime @map("source_updated_at") @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([roomTypeId, ratePlanId, date, adults])
+  // Search reads one adult count for many room types and a date range.
+  @@index([roomTypeId, adults, date], map: "rates_search_idx")
+  @@index([ratePlanId])
+  @@map("rates")
+}
+
+model Restriction {
+  roomTypeId        String   @map("room_type_id")
+  ratePlanId        String   @map("rate_plan_id")
+  date              DateTime @db.Date
+  closed            Boolean  @default(false)
+  closedToArrival   Boolean  @default(false) @map("closed_to_arrival")
+  closedToDeparture Boolean  @default(false) @map("closed_to_departure")
+  minStay           Int?     @map("min_stay")
+  maxStay           Int?     @map("max_stay")
+  sourceUpdatedAt   DateTime @map("source_updated_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([roomTypeId, ratePlanId, date])
+  @@index([roomTypeId, date], map: "restrictions_search_idx")
+  @@index([ratePlanId])
+  @@map("restrictions")
+}
+
+// ---------------------------------------------------------------- sync
+
+model InboundMessage {
+  id           String    @id
+  providerId   String    @map("provider_id")
+  connectionId String    @map("connection_id")
+  messageId    String    @map("message_id")
+  type         String // ari
+  status       String    @default("received") // received | processing | processed | failed
+  payload      Json
+  appliedCount Int       @default(0) @map("applied_count")
+  skippedCount Int       @default(0) @map("skipped_count")
+  error        Json?
+  attempts     Int       @default(0)
+  sentAt       DateTime  @map("sent_at") @db.Timestamptz(3)
+  receivedAt   DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt  DateTime? @map("processed_at") @db.Timestamptz(3)
+
+  @@unique([providerId, messageId])
+  @@index([status, receivedAt])
+  @@index([connectionId, receivedAt])
+  @@map("inbound_messages")
+}
+
+// ---------------------------------------------------------------- booking
+
+model Booking {
+  id                   String        @id
+  partnerId            String        @map("partner_id")
+  propertyId           String        @map("property_id")
+  connectionId         String        @map("connection_id")
+  providerId           String        @map("provider_id")
+  roomTypeId           String        @map("room_type_id")
+  ratePlanId           String        @map("rate_plan_id")
+  status               String // pending | confirmed | rejected | cancel_pending | cancelled
+  checkIn              DateTime      @map("check_in") @db.Date
+  checkOut             DateTime      @map("check_out") @db.Date
+  adults               Int
+  childAges            Int[]         @map("child_ages")
+  roomsCount           Int           @map("rooms_count")
+  totalAmount          Decimal       @map("total_amount") @db.Decimal(12, 2)
+  currency             String
+  partnerReference     String?       @map("partner_reference")
+  hotelReservationCode String?       @map("hotel_reservation_code")
+  specialRequests      String?       @map("special_requests")
+  cancellationPolicy   Json          @map("cancellation_policy")
+  penaltyAmount        Decimal?      @map("penalty_amount") @db.Decimal(12, 2)
+  rejectionReason      String?       @map("rejection_reason")
+  statusChangedAt      DateTime      @default(now()) @map("status_changed_at") @db.Timestamptz(3)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  confirmedAt          DateTime?     @map("confirmed_at") @db.Timestamptz(3)
+  cancelledAt          DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  rooms                BookingRoom[]
+  events               BookingEvent[]
+
+  @@index([partnerId, createdAt])
+  @@index([connectionId, status])
+  @@index([status, statusChangedAt])
+  @@index([propertyId])
+  @@index([createdAt])
+  @@map("bookings")
+}
+
+model BookingRoom {
+  id            String  @id
+  bookingId     String  @map("booking_id")
+  position      Int
+  guestName     String  @map("guest_name")
+  adults        Int
+  childAges     Int[]   @map("child_ages")
+  nightlyPrices Json    @map("nightly_prices")
+  booking       Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+  @@map("booking_rooms")
+}
+
+model BookingEvent {
+  id        String   @id
+  bookingId String   @map("booking_id")
+  type      String
+  data      Json     @default("{}")
+  actor     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId, createdAt])
+  @@map("booking_events")
+}
+
+model IdempotencyKey {
+  partnerId      String   @map("partner_id")
+  key            String
+  requestHash    String   @map("request_hash")
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([partnerId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
+// ---------------------------------------------------------------- delivery
+
+model WebhookDelivery {
+  id            String    @id
+  targetType    String    @map("target_type") // provider | partner
+  targetId      String    @map("target_id")
+  event         String
+  payload       Json
+  status        String    @default("pending") // pending | delivered | failed
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(3)
+  lastError     String?   @map("last_error")
+  deliveredAt   DateTime? @map("delivered_at") @db.Timestamptz(3)
+  bookingId     String?   @map("booking_id")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([bookingId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("webhook_deliveries")
+}
+
+// ---------------------------------------------------------------- certification
+
+model CertificationRun {
+  id          String              @id
+  providerId  String              @map("provider_id")
+  environment String // test | live
+  status      String              @default("in_progress") // in_progress | passed | failed
+  startedAt   DateTime            @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt DateTime?           @map("completed_at") @db.Timestamptz(3)
+  createdBy   String              @map("created_by")
+  cases       CertificationCase[]
+
+  @@index([providerId, startedAt])
+  @@index([startedAt])
+  @@map("certification_runs")
+}
+
+model CertificationCase {
+  id        String           @id
+  runId     String           @map("run_id")
+  caseCode  String           @map("case_code")
+  result    String           @default("pending") // pending | pass | fail
+  evidence  String?
+  checkedBy String?          @map("checked_by")
+  updatedAt DateTime         @default(now()) @map("updated_at") @db.Timestamptz(3)
+  run       CertificationRun @relation(fields: [runId], references: [id])
+
+  @@unique([runId, caseCode])
+  @@map("certification_cases")
+}
+
+// ---------------------------------------------------------------- audit
+
+model AuditLog {
+  id        String   @id
+  actor     String
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

@@ -1,0 +1,15 @@
+extends:
+  - recommended
+apis:
+  provider:
+    root: openapi/provider.yaml
+  partner:
+    root: openapi/partner.yaml
+  admin:
+    root: openapi/admin.yaml
+  components:
+    root: openapi/components.yaml
+    rules:
+      # A library file: its components are used by the three API files.
+      no-unused-components: off
+      no-empty-servers: off

@@ -1,0 +1,69 @@
+{
+  "name": "universal-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hotel connectivity hub between channel managers and B2B platforms",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "start:worker": "node src/worker.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "dev:worker": "node --env-file-if-exists=.env --watch src/worker.js",
+    "lint": "eslint . && prettier --check . && redocly lint",
+    "lint:spec": "redocly lint",
+    "format": "prettier --write .",
+    "test": "vitest run --project unit --project integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "vitest run --project e2e",
+    "db:migrate": "prisma migrate deploy",
+    "db:generate": "prisma generate",
+    "db:seed": "node --env-file-if-exists=.env prisma/seed.js",
+    "db:seed-volume": "node --env-file-if-exists=.env scripts/seed-volume.js",
+    "issue-key": "node --env-file-if-exists=.env scripts/issue-key.js",
+    "bench:search": "node --env-file-if-exists=.env scripts/bench-search.js",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@bull-board/api": "9.14.0",
+    "@bull-board/express": "9.14.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "@sentry/node": "11.26.0",
+    "argon2": "0.45.2",
+    "bullmq": "6.7.13",
+    "express": "5.3.0",
+    "express-openapi-validator": "5.6.2",
+    "express-rate-limit": "8.7.6",
+    "helmet": "9.0.0",
+    "ioredis": "6.1.1",
+    "jose": "6.3.1",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "prisma": "7.10.1",
+    "prom-client": "15.1.3",
+    "rate-limit-redis": "6.0.2",
+    "swagger-ui-express": "5.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@redocly/cli": "2.90.0",
+    "eslint": "10.16.0",
+    "eslint-plugin-boundaries": "7.4.5",
+    "globals": "17.15.0",
+    "prettier": "3.10.2",
+    "supertest": "7.3.2",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  },
+  "allowScripts": {
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true,
+    "@scarf/scarf": false,
+    "argon2": false,
+    "msgpackr-extract": false
+  }
+}

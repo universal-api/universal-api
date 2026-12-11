@@ -1,0 +1,1014 @@
+openapi: 3.1.0
+info:
+  title: Universal API, Provider API (channel managers)
+  version: 1.0.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    The Universal API is one sales channel for your hotels. You push hotel details, room types,
+    rate plans and ARI (availability, rates, restrictions); we push bookings and cancellations to
+    your webhook and you acknowledge them.
+
+    * You are identified by your API key only. Never send your own identity in a URL or body.
+    * `…Code` fields are always your identifiers. `…Id` fields are ours.
+    * Stay dates are `YYYY-MM-DD` in the hotel's local calendar; `dateTo` is inclusive.
+    * Money is a decimal string with two decimals in the rate plan currency.
+    * Every error has the shape `{ "error": { "code", "message", "details", "requestId" } }`.
+    * Webhook receivers must verify `X-UA-Signature` and dedupe on `X-UA-Delivery-Id`.
+servers:
+  - url: /v1
+    description: This deployment (local, sandbox or production; see the integration guide for base URLs)
+security:
+  - ApiKey: []
+tags:
+  - name: Product
+    description: Hotel, room types and rate plans
+  - name: ARI
+    description: Availability, rates and restrictions
+  - name: Bookings
+    description: Pull fallback and acknowledgements
+
+paths:
+  /provider/properties/{propertyCode}:
+    parameters:
+      - $ref: '#/components/parameters/PropertyCode'
+    put:
+      tags: [Product]
+      operationId: upsertProperty
+      summary: Create or update a hotel
+      description: >-
+        The first call creates the property (status pending until our staff activate it), the
+        connection (active) and the mapping. A call for a disconnected connection reactivates it.
+        If another channel manager has an active connection to the same property, the call is
+        refused with 409 invalid_state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PropertyInput'
+      responses:
+        '200':
+          description: Property stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropertySyncResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+    delete:
+      tags: [Product]
+      operationId: disconnectProperty
+      summary: Switch a hotel off this channel
+      description: >-
+        The connection becomes disconnected and the hotel stops being sellable. All data is kept;
+        the next PUT of the property reconnects it.
+      responses:
+        '200':
+          description: Connection disconnected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropertySyncResult'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/properties/{propertyCode}/room-types:
+    parameters:
+      - $ref: '#/components/parameters/PropertyCode'
+    put:
+      tags: [Product]
+      operationId: replaceRoomTypes
+      summary: Replace the full list of room types
+      description: >-
+        New codes are created and mapped, known codes are updated, codes missing from the list
+        become inactive (never deleted) and returning codes become active again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoomTypesInput'
+      responses:
+        '200':
+          description: Mapped room types, including inactive ones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomTypesResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/properties/{propertyCode}/rate-plans:
+    parameters:
+      - $ref: '#/components/parameters/PropertyCode'
+    put:
+      tags: [Product]
+      operationId: replaceRatePlans
+      summary: Replace the full list of rate plans
+      description: >-
+        Same semantics as room types. Every roomTypeCodes entry must be a room type code already
+        sent for this hotel, otherwise 422 mapping_error.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatePlansInput'
+      responses:
+        '200':
+          description: Mapped rate plans, including inactive ones
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatePlansResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '422':
+          $ref: './components.yaml#/components/responses/Unprocessable'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/properties/{propertyCode}/ari:
+    parameters:
+      - $ref: '#/components/parameters/PropertyCode'
+    post:
+      tags: [ARI]
+      operationId: pushAri
+      summary: Push an ARI message
+      description: |
+        Stored and processed asynchronously. Poll GET /provider/messages/{id} for the result.
+
+        * `dateTo` is inclusive; a range sets the same value on every night.
+        * In a restriction item, omitted fields keep their stored value.
+        * Prices are per night for that number of adults, in the rate plan currency.
+        * Newer wins: a row is only overwritten by a message with the same or a later `sentAt`.
+        * At most 5,000 items in total per message, body at most 5 MB.
+        * Repeating a `messageId` returns 200 with the stored result and changes nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AriMessageInput'
+      responses:
+        '200':
+          description: Duplicate messageId; the stored message is returned unchanged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageAccepted'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '413':
+          $ref: './components.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/messages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: './components.yaml#/components/schemas/Id'
+    get:
+      tags: [ARI]
+      operationId: getMessage
+      summary: Processing result of an ARI message
+      responses:
+        '200':
+          description: The message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/properties/{propertyCode}/status:
+    parameters:
+      - $ref: '#/components/parameters/PropertyCode'
+    get:
+      tags: [Product]
+      operationId: getPropertyStatus
+      summary: Connection status and ARI horizon
+      responses:
+        '200':
+          description: Status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PropertyStatus'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/bookings:
+    get:
+      tags: [Bookings]
+      operationId: listPendingBookings
+      summary: Pull fallback for bookings and cancellations waiting for your ack
+      description: >-
+        Each item has the same body as the webhook, including `event`. Use it when webhooks
+        cannot reach you, then acknowledge each item.
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [pending_ack]
+        - $ref: './components.yaml#/components/parameters/Limit'
+        - $ref: './components.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Bookings waiting for an ack, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                additionalProperties: false
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PendingBookingEvent'
+                  nextCursor:
+                    $ref: './components.yaml#/components/schemas/NextCursor'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+  /provider/bookings/{bookingId}/ack:
+    parameters:
+      - name: bookingId
+        in: path
+        required: true
+        schema:
+          $ref: './components.yaml#/components/schemas/Id'
+    post:
+      tags: [Bookings]
+      operationId: ackBooking
+      summary: Acknowledge a booking or a cancellation
+      description: |
+        * `create` + `confirmed`: the booking is confirmed; send your `reservationCode`.
+        * `create` + `rejected`: the booking is rejected; send a `reason`.
+        * `cancel` + `confirmed`: the cancellation is done.
+        * `cancel` + `rejected`: the cancellation was refused; the booking stays confirmed.
+
+        Repeating the same ack is a no-op 200. A conflicting ack is 409 invalid_state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AckInput'
+      responses:
+        '200':
+          description: Booking status after the ack
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AckResult'
+        '400':
+          $ref: './components.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './components.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './components.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './components.yaml#/components/responses/NotFound'
+        '409':
+          $ref: './components.yaml#/components/responses/Conflict'
+        '429':
+          $ref: './components.yaml#/components/responses/TooManyRequests'
+        default:
+          $ref: './components.yaml#/components/responses/InternalError'
+
+webhooks:
+  booking.created:
+    post:
+      operationId: webhookBookingCreated
+      summary: A partner booked one of your hotels
+      description: >-
+        Answer any 2xx quickly, then acknowledge with POST /provider/bookings/{bookingId}/ack.
+        Verify X-UA-Signature and dedupe on X-UA-Delivery-Id.
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCreatedEvent'
+      responses:
+        '200':
+          description: Received
+  booking.cancelled:
+    post:
+      operationId: webhookBookingCancelled
+      summary: A partner cancelled a confirmed booking
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookingCancelledEvent'
+      responses:
+        '200':
+          description: Received
+  resync.requested:
+    post:
+      operationId: webhookResyncRequested
+      summary: Please resend product and ARI for this hotel
+      parameters:
+        - $ref: '#/components/parameters/WebhookEvent'
+        - $ref: '#/components/parameters/WebhookDeliveryId'
+        - $ref: '#/components/parameters/WebhookSignature'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResyncRequestedEvent'
+      responses:
+        '200':
+          description: Received
+
+components:
+  securitySchemes:
+    ApiKey:
+      $ref: './components.yaml#/components/securitySchemes/ApiKey'
+  parameters:
+    PropertyCode:
+      name: propertyCode
+      in: path
+      required: true
+      description: Your hotel code. URL-safe characters only.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._~-]{1,64}$'
+    WebhookEvent:
+      name: X-UA-Event
+      in: header
+      required: true
+      schema:
+        type: string
+    WebhookDeliveryId:
+      name: X-UA-Delivery-Id
+      in: header
+      required: true
+      description: Same value on every retry of one delivery. Dedupe on it.
+      schema:
+        type: string
+    WebhookSignature:
+      name: X-UA-Signature
+      in: header
+      required: true
+      description: '`t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` with your webhook secret.'
+      schema:
+        type: string
+
+  schemas:
+    PropertyInput:
+      type: object
+      required: [name, countryCode, city, currency, timezone]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        countryCode:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: ISO 3166-1 alpha-2
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        address:
+          type: [string, 'null']
+          maxLength: 300
+        latitude:
+          type: [number, 'null']
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: [number, 'null']
+          minimum: -180
+          maximum: 180
+        starRating:
+          type: [integer, 'null']
+          minimum: 0
+          maximum: 5
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: IANA time zone, for example Asia/Tbilisi
+          examples: ['Asia/Tbilisi']
+        description:
+          type: [string, 'null']
+          maxLength: 5000
+    PropertySyncResult:
+      type: object
+      required: [propertyId, propertyCode, propertyStatus, connectionStatus]
+      additionalProperties: false
+      properties:
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyCode:
+          type: string
+        propertyStatus:
+          $ref: './components.yaml#/components/schemas/PropertyStatus'
+        connectionStatus:
+          $ref: './components.yaml#/components/schemas/ConnectionStatus'
+    PropertyStatus:
+      type: object
+      required: [propertyId, propertyStatus, connectionStatus, horizonDate, lastMessageAt]
+      additionalProperties: false
+      properties:
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyStatus:
+          $ref: './components.yaml#/components/schemas/PropertyStatus'
+        connectionStatus:
+          $ref: './components.yaml#/components/schemas/ConnectionStatus'
+        horizonDate:
+          description: Last date for which every active room type has availability
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Date'
+            - type: 'null'
+        lastMessageAt:
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    RoomTypeInput:
+      type: object
+      required: [roomTypeCode, name, maxAdults, maxChildren, maxOccupancy]
+      additionalProperties: false
+      properties:
+        roomTypeCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        maxAdults:
+          type: integer
+          minimum: 1
+          maximum: 20
+        maxChildren:
+          type: integer
+          minimum: 0
+          maximum: 20
+        maxOccupancy:
+          type: integer
+          minimum: 1
+          maximum: 30
+    RoomTypesInput:
+      type: object
+      required: [roomTypes]
+      additionalProperties: false
+      properties:
+        roomTypes:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/RoomTypeInput'
+    RoomTypeMapped:
+      type: object
+      required: [roomTypeCode, roomTypeId, name, maxAdults, maxChildren, maxOccupancy, status]
+      additionalProperties: false
+      properties:
+        roomTypeCode:
+          type: string
+        roomTypeId:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        maxAdults:
+          type: integer
+        maxChildren:
+          type: integer
+        maxOccupancy:
+          type: integer
+        status:
+          $ref: './components.yaml#/components/schemas/EntityStatus'
+    RoomTypesResult:
+      type: object
+      required: [propertyId, roomTypes]
+      additionalProperties: false
+      properties:
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        roomTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomTypeMapped'
+
+    RatePlanInput:
+      type: object
+      required: [ratePlanCode, name, mealPlan, currency, roomTypeCodes, cancellationPolicy]
+      additionalProperties: false
+      properties:
+        ratePlanCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        mealPlan:
+          $ref: './components.yaml#/components/schemas/MealPlan'
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        roomTypeCodes:
+          type: array
+          minItems: 1
+          maxItems: 500
+          uniqueItems: true
+          items:
+            $ref: './components.yaml#/components/schemas/Code'
+        cancellationPolicy:
+          $ref: './components.yaml#/components/schemas/CancellationPolicy'
+    RatePlansInput:
+      type: object
+      required: [ratePlans]
+      additionalProperties: false
+      properties:
+        ratePlans:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/RatePlanInput'
+    RatePlanMapped:
+      type: object
+      required:
+        [
+          ratePlanCode,
+          ratePlanId,
+          name,
+          mealPlan,
+          currency,
+          roomTypeCodes,
+          cancellationPolicy,
+          status,
+        ]
+      additionalProperties: false
+      properties:
+        ratePlanCode:
+          type: string
+        ratePlanId:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        mealPlan:
+          $ref: './components.yaml#/components/schemas/MealPlan'
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        roomTypeCodes:
+          type: array
+          items:
+            type: string
+        cancellationPolicy:
+          $ref: './components.yaml#/components/schemas/CancellationPolicy'
+        status:
+          $ref: './components.yaml#/components/schemas/EntityStatus'
+    RatePlansResult:
+      type: object
+      required: [propertyId, ratePlans]
+      additionalProperties: false
+      properties:
+        propertyId:
+          $ref: './components.yaml#/components/schemas/Id'
+        ratePlans:
+          type: array
+          items:
+            $ref: '#/components/schemas/RatePlanMapped'
+
+    AvailabilityItem:
+      type: object
+      required: [roomTypeCode, dateFrom, dateTo, count]
+      additionalProperties: false
+      properties:
+        roomTypeCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        dateFrom:
+          $ref: './components.yaml#/components/schemas/Date'
+        dateTo:
+          $ref: './components.yaml#/components/schemas/Date'
+        count:
+          type: integer
+          minimum: 0
+          maximum: 10000
+    RateItem:
+      type: object
+      required: [roomTypeCode, ratePlanCode, dateFrom, dateTo, prices]
+      additionalProperties: false
+      properties:
+        roomTypeCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        ratePlanCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        dateFrom:
+          $ref: './components.yaml#/components/schemas/Date'
+        dateTo:
+          $ref: './components.yaml#/components/schemas/Date'
+        prices:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [adults, amount]
+            additionalProperties: false
+            properties:
+              adults:
+                type: integer
+                minimum: 1
+                maximum: 20
+              amount:
+                $ref: './components.yaml#/components/schemas/Amount'
+    RestrictionItem:
+      type: object
+      required: [roomTypeCode, ratePlanCode, dateFrom, dateTo]
+      additionalProperties: false
+      description: Omitted fields keep their stored value. maxStay null clears the maximum.
+      properties:
+        roomTypeCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        ratePlanCode:
+          $ref: './components.yaml#/components/schemas/Code'
+        dateFrom:
+          $ref: './components.yaml#/components/schemas/Date'
+        dateTo:
+          $ref: './components.yaml#/components/schemas/Date'
+        closed:
+          type: boolean
+        closedToArrival:
+          type: boolean
+        closedToDeparture:
+          type: boolean
+        minStay:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 365
+        maxStay:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 365
+    AriMessageInput:
+      type: object
+      required: [messageId, sentAt]
+      additionalProperties: false
+      properties:
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[\x21-\x7E]+$'
+          description: Unique per channel manager. Used to dedupe retries.
+        sentAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        availability:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: '#/components/schemas/AvailabilityItem'
+        rates:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: '#/components/schemas/RateItem'
+        restrictions:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: '#/components/schemas/RestrictionItem'
+    MessageAccepted:
+      type: object
+      required: [id, messageId, status]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        messageId:
+          type: string
+        status:
+          $ref: './components.yaml#/components/schemas/MessageStatus'
+    Message:
+      type: object
+      required:
+        [
+          id,
+          messageId,
+          propertyCode,
+          status,
+          appliedCount,
+          skippedCount,
+          error,
+          sentAt,
+          receivedAt,
+          processedAt,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        messageId:
+          type: string
+        propertyCode:
+          type: string
+        status:
+          $ref: './components.yaml#/components/schemas/MessageStatus'
+        appliedCount:
+          type: integer
+          description: Rows written (new or newer data)
+        skippedCount:
+          type: integer
+          description: Rows not written because stored data was newer
+        error:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [code, message]
+              properties:
+                code:
+                  type: string
+                message:
+                  type: string
+                details:
+                  type: object
+        sentAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        receivedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        processedAt:
+          oneOf:
+            - $ref: './components.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    AckInput:
+      type: object
+      required: [type, result]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [create, cancel]
+        result:
+          type: string
+          enum: [confirmed, rejected]
+        reservationCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Your reservation code, for create + confirmed.
+        reason:
+          type: string
+          maxLength: 500
+          description: Why the booking or cancellation was rejected.
+        message:
+          type: string
+          maxLength: 1000
+          description: Free text for our support staff.
+    AckResult:
+      type: object
+      required: [bookingId, status, hotelReservationCode]
+      additionalProperties: false
+      properties:
+        bookingId:
+          $ref: './components.yaml#/components/schemas/Id'
+        status:
+          $ref: './components.yaml#/components/schemas/BookingStatus'
+        hotelReservationCode:
+          type: [string, 'null']
+
+    BookingRoom:
+      type: object
+      required: [roomTypeCode, ratePlanCode, adults, childAges, guestName, nightlyPrices]
+      additionalProperties: false
+      properties:
+        roomTypeCode:
+          type: string
+        ratePlanCode:
+          type: string
+        adults:
+          type: integer
+        childAges:
+          $ref: './components.yaml#/components/schemas/ChildAges'
+        guestName:
+          type: string
+        nightlyPrices:
+          type: array
+          items:
+            $ref: './components.yaml#/components/schemas/NightlyPrice'
+    PartnerBilling:
+      type: object
+      required: [name, legalName, taxId, billingEmail]
+      additionalProperties: false
+      description: The partner you invoice. No payment data passes through the API.
+      properties:
+        name:
+          type: string
+        legalName:
+          type: string
+        taxId:
+          type: string
+        billingEmail:
+          type: string
+    BookingCreatedEvent:
+      type: object
+      required:
+        [
+          event,
+          bookingId,
+          propertyCode,
+          checkIn,
+          checkOut,
+          rooms,
+          total,
+          specialRequests,
+          payment,
+          partner,
+          partnerReference,
+          cancellationPolicy,
+          createdAt,
+        ]
+      additionalProperties: false
+      properties:
+        event:
+          type: string
+          const: booking.created
+        bookingId:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyCode:
+          type: string
+        checkIn:
+          $ref: './components.yaml#/components/schemas/Date'
+        checkOut:
+          $ref: './components.yaml#/components/schemas/Date'
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingRoom'
+        total:
+          $ref: './components.yaml#/components/schemas/Money'
+        specialRequests:
+          type: [string, 'null']
+        payment:
+          type: object
+          required: [type]
+          properties:
+            type:
+              type: string
+              const: invoice_partner
+        partner:
+          $ref: '#/components/schemas/PartnerBilling'
+        partnerReference:
+          type: [string, 'null']
+        cancellationPolicy:
+          $ref: './components.yaml#/components/schemas/CancellationPolicy'
+        createdAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    BookingCancelledEvent:
+      type: object
+      required:
+        [
+          event,
+          bookingId,
+          propertyCode,
+          hotelReservationCode,
+          checkIn,
+          checkOut,
+          penalty,
+          partnerReference,
+          requestedAt,
+        ]
+      additionalProperties: false
+      properties:
+        event:
+          type: string
+          const: booking.cancelled
+        bookingId:
+          $ref: './components.yaml#/components/schemas/Id'
+        propertyCode:
+          type: string
+        hotelReservationCode:
+          type: [string, 'null']
+        checkIn:
+          $ref: './components.yaml#/components/schemas/Date'
+        checkOut:
+          $ref: './components.yaml#/components/schemas/Date'
+        penalty:
+          $ref: './components.yaml#/components/schemas/Money'
+        partnerReference:
+          type: [string, 'null']
+        requestedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    ResyncRequestedEvent:
+      type: object
+      required: [event, propertyCode, requestedAt]
+      additionalProperties: false
+      properties:
+        event:
+          type: string
+          const: resync.requested
+        propertyCode:
+          type: string
+        requestedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+    PendingBookingEvent:
+      oneOf:
+        - $ref: '#/components/schemas/BookingCreatedEvent'
+        - $ref: '#/components/schemas/BookingCancelledEvent'
+      discriminator:
+        propertyName: event
+        mapping:
+          booking.created: '#/components/schemas/BookingCreatedEvent'
+          booking.cancelled: '#/components/schemas/BookingCancelledEvent'

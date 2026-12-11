@@ -291,3 +291,51 @@ export async function getVisibleProperty(propertyId) {
       .filter((ratePlan) => ratePlan.roomTypeIds.length > 0),
   };
 }
+
+/**
+ * Sellable products of visible hotels, for search, the ARI calendar and booking: active
+ * room types and active rate plans with their active room type links. Hotels that are not
+ * visible are left out.
+ * @param {string[]} propertyIds
+ * @param {import('@prisma/client').Prisma.TransactionClient} [db]
+ */
+export async function listSellableProducts(propertyIds, db = prisma) {
+  if (propertyIds.length === 0) return [];
+  const rows = await db.property.findMany({
+    where: { id: { in: propertyIds }, ...visiblePropertyWhere() },
+    select: {
+      id: true,
+      name: true,
+      currency: true,
+      timezone: true,
+      roomTypes: {
+        where: { status: 'active' },
+        select: { id: true, name: true, maxAdults: true, maxChildren: true, maxOccupancy: true },
+        orderBy: { id: 'asc' },
+      },
+      ratePlans: {
+        where: { status: 'active' },
+        select: {
+          id: true,
+          name: true,
+          mealPlan: true,
+          currency: true,
+          cancellationPolicy: true,
+          roomTypes: { where: { roomType: { status: 'active' } }, select: { roomTypeId: true } },
+        },
+        orderBy: { id: 'asc' },
+      },
+    },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    currency: row.currency,
+    timezone: row.timezone,
+    roomTypes: row.roomTypes,
+    ratePlans: row.ratePlans.map(({ roomTypes, ...ratePlan }) => ({
+      ...ratePlan,
+      roomTypeIds: roomTypes.map((link) => link.roomTypeId),
+    })),
+  }));
+}

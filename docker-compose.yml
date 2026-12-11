@@ -3,6 +3,16 @@ name: universal-api
 services:
   postgres:
     image: postgres:18-alpine
+    # Memory settings sized for the volume seed (about 2 GB of ARI); adjust to the host.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+    shm_size: 1gb
     environment:
       POSTGRES_USER: ua
       POSTGRES_PASSWORD: ua

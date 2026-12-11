@@ -560,30 +560,70 @@ components:
         updatedAt:
           $ref: './components.yaml#/components/schemas/Timestamp'
     PropertyDetails:
-      allOf:
-        - $ref: '#/components/schemas/PropertySummary'
-        - type: object
-          required: [description, photos, amenities, roomTypes, ratePlans]
-          properties:
-            description:
-              type: [string, 'null']
-            photos:
-              type: array
-              items:
-                type: string
-                format: uri
-            amenities:
-              type: array
-              items:
-                type: string
-            roomTypes:
-              type: array
-              items:
-                $ref: '#/components/schemas/RoomType'
-            ratePlans:
-              type: array
-              items:
-                $ref: '#/components/schemas/RatePlan'
+      type: object
+      description: PropertySummary plus content, room types and rate plans
+      required:
+        [
+          id,
+          name,
+          countryCode,
+          city,
+          address,
+          latitude,
+          longitude,
+          starRating,
+          currency,
+          timezone,
+          updatedAt,
+          description,
+          photos,
+          amenities,
+          roomTypes,
+          ratePlans,
+        ]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: './components.yaml#/components/schemas/Id'
+        name:
+          type: string
+        countryCode:
+          type: string
+        city:
+          type: string
+        address:
+          type: [string, 'null']
+        latitude:
+          type: [number, 'null']
+        longitude:
+          type: [number, 'null']
+        starRating:
+          type: [integer, 'null']
+        currency:
+          $ref: './components.yaml#/components/schemas/Currency'
+        timezone:
+          type: string
+        updatedAt:
+          $ref: './components.yaml#/components/schemas/Timestamp'
+        description:
+          type: [string, 'null']
+        photos:
+          type: array
+          items:
+            type: string
+            format: uri
+        amenities:
+          type: array
+          items:
+            type: string
+        roomTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomType'
+        ratePlans:
+          type: array
+          items:
+            $ref: '#/components/schemas/RatePlan'
     RoomType:
       type: object
       required: [id, name, maxAdults, maxChildren, maxOccupancy]

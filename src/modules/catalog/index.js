@@ -15,6 +15,7 @@ export {
   updatePropertyContent,
   listVisibleProperties,
   getVisibleProperty,
+  listSellableProducts,
 } from './properties.js';
 
 export {
@@ -28,4 +29,5 @@ export {
   listRoomTypes,
   listRatePlans,
   listActiveRoomTypeIds,
+  listActiveRoomTypeCapacities,
 } from './products.js';

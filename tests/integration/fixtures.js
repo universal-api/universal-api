@@ -114,3 +114,92 @@ export async function syncProduct(app, apiKey, propertyCode, overrides = {}) {
     .send({ ratePlans: overrides.ratePlans ?? RATE_PLANS });
   return { property, roomTypes, ratePlans };
 }
+
+let ariCounter = 0;
+
+/** Push an ARI message and process it in-process (no worker in integration tests). */
+export async function pushAri(app, apiKey, propertyCode, lists, sentAt = new Date()) {
+  const { processMessage } = await import('../../src/modules/sync/index.js');
+  const res = await request(app)
+    .post(`/v1/provider/properties/${propertyCode}/ari`)
+    .set({ Authorization: `Bearer ${apiKey}` })
+    .send({
+      messageId: `fixture-${process.pid}-${++ariCounter}`,
+      sentAt: sentAt.toISOString(),
+      ...lists,
+    });
+  if (res.status !== 202)
+    throw new Error(`ARI push failed: ${res.status} ${JSON.stringify(res.body)}`);
+  const status = await processMessage(res.body.id);
+  if (status !== 'processed') throw new Error(`ARI message ${res.body.id} ${status}`);
+  return res.body.id;
+}
+
+/**
+ * A visible hotel: product synced, ARI loaded from `from` for `days` days, activated.
+ * Prices: STD-DBL 80.00 (2 adults) / 70.00 (1 adult) on BB-FLEX, 15% less on RO-NR;
+ * FAM 120.00 / 110.00 / 100.00 for 3 / 2 / 1 adults on BB-FLEX. Availability 5 and 2.
+ * @returns {Promise<{ propertyId: string, roomTypes: Record<string, string>,
+ *   ratePlans: Record<string, string> }>}
+ */
+export async function createSellableHotel(
+  app,
+  { apiKey, staffToken, code, from, days = 60, hotel },
+) {
+  const synced = await syncProduct(app, apiKey, code, { hotel });
+  if (synced.ratePlans.status !== 200) throw new Error(`product sync failed for ${code}`);
+  const to = new Date(Date.parse(`${from}T00:00:00Z`) + (days - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+  const range = { dateFrom: from, dateTo: to };
+  await pushAri(app, apiKey, code, {
+    availability: [
+      { roomTypeCode: 'STD-DBL', ...range, count: 5 },
+      { roomTypeCode: 'FAM', ...range, count: 2 },
+    ],
+    rates: [
+      {
+        roomTypeCode: 'STD-DBL',
+        ratePlanCode: 'BB-FLEX',
+        ...range,
+        prices: [
+          { adults: 1, amount: '70.00' },
+          { adults: 2, amount: '80.00' },
+        ],
+      },
+      {
+        roomTypeCode: 'STD-DBL',
+        ratePlanCode: 'RO-NR',
+        ...range,
+        prices: [
+          { adults: 1, amount: '59.50' },
+          { adults: 2, amount: '68.00' },
+        ],
+      },
+      {
+        roomTypeCode: 'FAM',
+        ratePlanCode: 'BB-FLEX',
+        ...range,
+        prices: [
+          { adults: 1, amount: '100.00' },
+          { adults: 2, amount: '110.00' },
+          { adults: 3, amount: '120.00' },
+        ],
+      },
+    ],
+  });
+  const propertyId = synced.property.body.propertyId;
+  const activated = await request(app)
+    .post(`/v1/admin/properties/${propertyId}/activate`)
+    .set({ Authorization: `Bearer ${staffToken}` });
+  if (activated.status !== 200) throw new Error(`activate failed: ${activated.status}`);
+  return {
+    propertyId,
+    roomTypes: Object.fromEntries(
+      synced.roomTypes.body.roomTypes.map((r) => [r.roomTypeCode, r.roomTypeId]),
+    ),
+    ratePlans: Object.fromEntries(
+      synced.ratePlans.body.ratePlans.map((r) => [r.ratePlanCode, r.ratePlanId]),
+    ),
+  };
+}

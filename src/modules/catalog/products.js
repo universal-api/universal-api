@@ -109,3 +109,15 @@ export async function listActiveRoomTypeIds(propertyId, db = prisma) {
   });
   return rows.map((row) => row.id);
 }
+
+/**
+ * Active room types with their capacity for many hotels, in one query. Search uses it to
+ * start reading ARI while the full catalog read runs; visibility is applied afterwards.
+ * @param {string[]} propertyIds
+ */
+export async function listActiveRoomTypeCapacities(propertyIds) {
+  return prisma.roomType.findMany({
+    where: { propertyId: { in: propertyIds }, status: 'active' },
+    select: { id: true, maxAdults: true, maxChildren: true, maxOccupancy: true },
+  });
+}

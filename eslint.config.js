@@ -105,6 +105,11 @@ export default [
               },
             },
             {
+              // Operator scripts such as the search benchmark may build the app itself.
+              from: { element: { type: 'script' } },
+              allow: { to: { element: { type: 'entry' } } },
+            },
+            {
               from: { element: { type: 'tool' } },
               allow: {
                 to: {

@@ -69,18 +69,29 @@ export function isValidTimeZone(timeZone) {
   }
 }
 
+/** Formatters are costly to build; one per time zone is kept (there are a few hundred). */
+const dayFormatters = new Map();
+function dayFormatter(timeZone) {
+  let formatter = dayFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    dayFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 /**
  * The calendar date at `at` in an IANA time zone.
  * @param {string} timeZone
  * @param {Date} [at]
  */
 export function todayIn(timeZone, at = now()) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(at);
+  const parts = dayFormatter(timeZone).formatToParts(at);
   const get = (type) => parts.find((part) => part.type === type).value;
   return `${get('year')}-${get('month')}-${get('day')}`;
 }

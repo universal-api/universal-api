@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/shared/db.js';
 import { addDays, basePrice } from '../../tools/mock-cm/lib/data.js';
 import { startHarness } from './harness.js';
+import { createPartnerWithKey } from '../integration/fixtures.js';
+import * as catalog from '../../src/modules/catalog/index.js';
 
 let h;
 let hotel;
@@ -207,5 +209,47 @@ describe('mock-cm against the Universal API', () => {
     for (const result of results) {
       expect(result.ari.messages.every((m) => m.result.status === 'processed')).toBe(true);
     }
+  });
+
+  it('a partner sees the CM changes in search, read from our database', async () => {
+    const { propertyId } = await ids();
+    await catalog.setPropertyStatus(propertyId, 'active', { actor: 'test:e2e' });
+    const partner = await createPartnerWithKey();
+    const checkIn = addDays(today, 30);
+    const searchOnce = async () => {
+      const query = new URLSearchParams({
+        propertyIds: propertyId,
+        checkIn,
+        checkOut: addDays(checkIn, 1),
+        adults: '2',
+      });
+      const response = await fetch(`${h.baseUrl}/availability?${query}`, {
+        headers: { Authorization: `Bearer ${partner.apiKey}` },
+      });
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      return body.properties[0].offers.find(
+        (o) => o.roomType.name === 'Standard Double' && o.ratePlan.mealPlan === 'BB',
+      );
+    };
+    // C03 set this night to 333.00 for 2 adults.
+    expect((await searchOnce()).total.amount).toBe('333.00');
+
+    await h.simulator.update({
+      propertyCode: hotel.propertyCode,
+      roomTypeCode: ROOM,
+      ratePlanCode: PLAN,
+      dateFrom: checkIn,
+      prices: [{ adults: 2, amount: '299.00' }],
+    });
+    expect((await searchOnce()).total.amount).toBe('299.00');
+
+    await h.simulator.update({
+      propertyCode: hotel.propertyCode,
+      roomTypeCode: ROOM,
+      dateFrom: checkIn,
+      count: 0,
+    });
+    expect(await searchOnce()).toBe(undefined);
   });
 });

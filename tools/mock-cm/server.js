@@ -6,13 +6,18 @@
  *   POST /control/update  { propertyCode, roomTypeCode, ratePlanCode?, dateFrom, dateTo?,
  *                           count?, prices?, restrictions? }
  *   POST /control/chaos   { mode: duplicate|out_of_order|unknown_code|burst, propertyCode? }
- * Booking webhooks and acks: see lib/bookings.js.
+ *   POST /webhooks        signed booking.created / booking.cancelled / resync.requested
+ *   GET  /bookings        received bookings, acks and webhooks
+ *   POST /control/mode    { mode: auto|reject|manual|slow|down|silent, ackDelayMs? }
+ *   POST /control/ack     { bookingId, type?, result: confirm|reject, reason? }
+ *   POST /control/pull    pull fallback once
  */
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createClient } from './lib/client.js';
 import { createSimulator } from './lib/simulator.js';
+import { createBookingDesk } from './lib/bookings.js';
 import { router, parseJson } from './lib/http.js';
 
 export function log(msg, fields = {}) {
@@ -86,8 +91,15 @@ async function main() {
     days: Number(process.env.MOCK_CM_DAYS ?? 365),
     log,
   });
+  const desk = createBookingDesk({
+    client,
+    simulator,
+    webhookSecret: process.env.MOCK_CM_WEBHOOK_SECRET ?? '',
+    log,
+    pullIntervalMs: Number(process.env.MOCK_CM_PULL_INTERVAL_MS ?? 0),
+  });
   const port = Number(process.env.PORT ?? 4001);
-  const server = await startServer({ simulator, port });
+  const server = await startServer({ simulator, extraRoutes: desk.routes, port });
   log('mock-cm listening', { port, baseUrl });
 
   if (process.env.MOCK_CM_AUTO_SYNC === 'true') {
@@ -97,6 +109,7 @@ async function main() {
   }
 
   const stop = () => {
+    desk.stop();
     server.close(() => process.exit(0));
   };
   process.on('SIGTERM', stop);

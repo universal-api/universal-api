@@ -8,6 +8,8 @@ import { runWithContext } from './shared/context.js';
 import { startMetricsServer } from './shared/metrics.js';
 import { initSentry, flushSentry, captureException } from './shared/sentry.js';
 import { onShutdown } from './shared/shutdown.js';
+import * as bookings from './modules/bookings/index.js';
+import * as delivery from './modules/delivery/index.js';
 import * as mapping from './modules/mapping/index.js';
 import * as sync from './modules/sync/index.js';
 
@@ -20,6 +22,9 @@ initSentry('worker');
 const SCHEDULES = [
   { name: 'ari-sweep', everyMs: 30_000, run: () => sync.sweepPendingMessages() },
   { name: 'connection-health', everyMs: 3600_000, run: () => mapping.checkConnectionHealth() },
+  { name: 'delivery-sweep', everyMs: 30_000, run: () => delivery.sweepDueDeliveries() },
+  { name: 'ack-timeouts', everyMs: 5 * 60_000, run: () => bookings.checkAckTimeouts() },
+  { name: 'idempotency-purge', everyMs: 24 * 3600_000, run: () => bookings.purgeIdempotencyKeys() },
 ];
 
 async function startMaintenance() {
@@ -48,8 +53,8 @@ async function startMaintenance() {
   return worker;
 }
 
-const workers = [sync.startAriWorker(), await startMaintenance()];
-const metricsServer = startMetricsServer(config.metricsPort);
+const workers = [sync.startAriWorker(), delivery.startDeliveryWorker(), await startMaintenance()];
+const metricsServer = startMetricsServer(config.workerMetricsPort);
 logger.info({ workers: workers.length }, 'worker started');
 
 onShutdown('worker', [

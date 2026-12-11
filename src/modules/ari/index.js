@@ -3,7 +3,7 @@
  * Owns availability, rates, restrictions.
  */
 export { expandAvailability, expandRates, expandRestrictions } from './expand.js';
-export { applyAri, computeHorizon } from './store.js';
+export { applyAri, computeHorizon, adjustAvailability } from './store.js';
 export {
   MAX_NIGHTS,
   REASON,

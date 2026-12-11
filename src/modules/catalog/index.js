@@ -16,6 +16,7 @@ export {
   listVisibleProperties,
   getVisibleProperty,
   listSellableProducts,
+  describeProducts,
 } from './properties.js';
 
 export {

@@ -6,7 +6,7 @@
 | 1. Access and catalog      | Done        | Integration tests for auth, scopes, rate limits, isolation and C01                                                    |
 | 2. ARI pipeline            | Done        | C01-C09 pass against mock-cm over HTTP with the real worker (`npm run test:e2e`); 365-day load of 10x3 in about 3 s   |
 | 3. Search                  | Done        | Partner content, ARI calendar and search tests; volume seed; p95 248 ms for 50 hotels x 14 nights (target 300)        |
-| 4. Bookings and delivery   | Not started |                                                                                                                       |
+| 4. Bookings and delivery   | Done        | C10-C14 and the six partner scenarios pass over HTTP with both simulators; standalone processes smoke-tested          |
 | 5. Hardening and docs      | Not started |                                                                                                                       |
 
 ## Phase 0: what works
@@ -42,6 +42,16 @@
 - `npm run db:seed-volume`: 200 hotels x 10 room types x 3 rate plans x 365 days through the production code paths (217 s locally). `npm run bench:search` runs the API as its own process and measures over HTTP; `--explain` prints the query plans.
 - `PropertyDetails` in the partner contract fixed (strict standalone schema; the `allOf` form rejected every detail field).
 
+## Phase 4: what works
+
+- Partner API: `POST /v1/bookings` (Idempotency-Key, signed offer, `price_changed` / `not_available`, soft hold), `GET /v1/bookings` (status and created-date filters), `GET /v1/bookings/{id}`, `POST /v1/bookings/{id}/cancel` (idempotent, hotel-local penalty).
+- Provider API: `GET /v1/provider/bookings?status=pending_ack` (pull fallback, oldest first, webhook bodies), `POST /v1/provider/bookings/{id}/ack` (create and cancel, confirmed or rejected, repeat-safe).
+- Admin API: `GET /v1/admin/bookings` (with ack due time), `GET /v1/admin/webhook-deliveries`, `POST /v1/admin/webhook-deliveries/{id}/retry`, `POST /v1/admin/connections/{id}/resync`; `/v1/admin/alerts` now also lists failed deliveries and ack timeouts.
+- `delivery` module: transactional outbox, signed webhooks, 8-step retry schedule with a 10 s timeout, sweeper, failure alerts. `bookings` module: create, ack, cancel, queries, idempotency, states.
+- Worker: delivery worker plus schedules `delivery-sweep` (30 s), `ack-timeouts` (5 min) and `idempotency-purge` (daily). Its metrics moved to `WORKER_METRICS_PORT` (9092) so api and worker can run side by side.
+- `tools/mock-cm` booking desk (modes auto, reject, manual, slow, down, silent; pull fallback) and `tools/mock-partner` (partners A and B, six scenarios, CLI).
+- Smoke run of the standalone processes (api, worker, mock-cm, mock-partner, fresh database, seed with local webhook URLs): all six scenarios pass through `node tools/mock-partner/cli.js scenario all`, including 12 concurrent bookings for 10 rooms (10 sold, 2 refused); no warnings or errors in any log; no guest names, keys or secrets in the api or worker logs.
+
 ## Performance
 
 | Measure                                                                                                                                            | Target       | Measured                                                       |
@@ -60,13 +70,14 @@ What moved search from p95 1.77 s to 248 ms: aggregating stay rows in SQL (about
 
 | Suite       | Tests |
 | ----------- | ----- |
-| Unit        | 29    |
-| Integration | 58    |
-| E2E         | 12    |
+| Unit        | 40    |
+| Integration | 94    |
+| E2E         | 25    |
 
 ## Known gaps
 
-- Bookings and delivery come in Phase 4. `/admin/alerts` gains delivery and ack-timeout alerts in Phase 4.
+- A booking whose ack never comes stays `pending` with a critical alert; there is no automatic expiry, because only the hotel knows whether it holds the reservation.
+- Bookings are for one room type and rate plan (all rooms the same), as in the spec's offer model.
 - The horizon and stale checks use the UTC date, not the hotel's time zone; the difference is at most one day against a 360-day threshold.
 - There is no admin endpoint to move a hotel from one CM to another (link a new connection to an existing property). The 409 guard for it exists and is tested.
 - One API process serves about 10 searches/s of the largest size (50 hotels, 1,500 offers); more throughput needs more api replicas (the api is stateless).

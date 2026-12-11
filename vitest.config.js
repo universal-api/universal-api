@@ -43,7 +43,7 @@ export default defineConfig({
         test: {
           name: 'e2e',
           include: ['tests/e2e/**/*.test.js'],
-          env: { ...testEnv, QUEUE_PREFIX: 'ua-e2e' },
+          env: { ...testEnv, QUEUE_PREFIX: 'ua-e2e', WEBHOOK_RETRY_SCHEDULE: '1,1,1,1,1,1,1,1' },
           globalSetup: ['tests/integration/global-setup.js'],
           fileParallelism: false,
           testTimeout: 120_000,

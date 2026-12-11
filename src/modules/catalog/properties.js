@@ -339,3 +339,26 @@ export async function listSellableProducts(propertyIds, db = prisma) {
     })),
   }));
 }
+
+/**
+ * Names for booking views, in three small queries whatever the number of bookings.
+ * @param {{ propertyIds: string[], roomTypeIds: string[], ratePlanIds: string[] }} ids
+ */
+export async function describeProducts({ propertyIds, roomTypeIds, ratePlanIds }) {
+  const [properties, roomTypes, ratePlans] = await Promise.all([
+    prisma.property.findMany({
+      where: { id: { in: propertyIds } },
+      select: { id: true, name: true, timezone: true },
+    }),
+    prisma.roomType.findMany({
+      where: { id: { in: roomTypeIds } },
+      select: { id: true, name: true },
+    }),
+    prisma.ratePlan.findMany({
+      where: { id: { in: ratePlanIds } },
+      select: { id: true, name: true, mealPlan: true },
+    }),
+  ]);
+  const byId = (rows) => new Map(rows.map((row) => [row.id, row]));
+  return { properties: byId(properties), roomTypes: byId(roomTypes), ratePlans: byId(ratePlans) };
+}

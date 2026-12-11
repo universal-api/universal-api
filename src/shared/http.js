@@ -65,7 +65,8 @@ export function errorHandler(err, req, res, _next) {
   const details = { ...appError.details };
   // Response-contract failures only exist in tests; show them there to make the failure readable.
   if (config.isTest && appError.status === 500 && err?.message) details.cause = err.message;
-  if (appError.status === 429 && details.retryAfterSeconds) {
+  // Rate limits (429) and idempotency keys still in progress (409) say when to retry.
+  if (details.retryAfterSeconds) {
     res.set('Retry-After', String(details.retryAfterSeconds));
   }
   res.status(appError.status).json({

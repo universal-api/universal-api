@@ -1,9 +1,13 @@
 import express from 'express';
 import { openApiValidator } from '../../shared/openapi.js';
 import { notFoundHandler } from '../../shared/http.js';
+import { prisma } from '../../shared/db.js';
+import { invalidState } from '../../shared/errors.js';
 import * as access from '../access/index.js';
 import * as audit from '../audit/index.js';
+import * as bookings from '../bookings/index.js';
 import * as catalog from '../catalog/index.js';
+import * as delivery from '../delivery/index.js';
 import * as mapping from '../mapping/index.js';
 import * as partners from '../partners/index.js';
 import * as sync from '../sync/index.js';
@@ -121,10 +125,54 @@ export function buildAdminRouter({ rateLimit, loginRateLimit }) {
     res.status(202).json(await sync.retryMessage(req.params.id, { actor: actor(req) }));
   });
 
+  router.post('/connections/:id/resync', async (req, res) => {
+    const connection = await mapping.getConnection(req.params.id);
+    if (connection.status !== 'active') {
+      throw invalidState('Only an active connection can be resynced', {
+        status: connection.status,
+      });
+    }
+    const deliveryId = await prisma.$transaction(async (tx) => {
+      const id = await delivery.enqueueDelivery(tx, {
+        targetType: 'provider',
+        targetId: connection.providerId,
+        event: 'resync.requested',
+        payload: {
+          event: 'resync.requested',
+          propertyCode: connection.propertyCode,
+          requestedAt: new Date().toISOString(),
+        },
+      });
+      await audit.recordAudit(tx, {
+        actor: actor(req),
+        action: 'connection.resync',
+        entity: 'connection',
+        entityId: connection.id,
+        after: { deliveryId: id },
+      });
+      return id;
+    });
+    await delivery.dispatch(deliveryId);
+    res.status(202).json({ deliveryId });
+  });
+
+  // Bookings and deliveries
+  router.get('/bookings', async (req, res) => {
+    res.json(await bookings.listBookingsForAdmin(req.query));
+  });
+  router.get('/webhook-deliveries', async (req, res) => {
+    res.json(await delivery.listDeliveries(req.query));
+  });
+  router.post('/webhook-deliveries/:id/retry', async (req, res) => {
+    res.status(202).json(await delivery.retryDelivery(req.params.id, { actor: actor(req) }));
+  });
+
   // Alerts: most severe first, then oldest first.
   router.get('/alerts', async (_req, res) => {
     const alerts = [
       ...(await sync.failedMessageAlerts()),
+      ...(await delivery.failedDeliveryAlerts()),
+      ...(await bookings.ackTimeoutAlerts()),
       ...(await mapping.connectionHealthAlerts()),
     ];
     const rank = { critical: 0, warning: 1 };

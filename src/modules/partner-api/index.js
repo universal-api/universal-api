@@ -3,6 +3,7 @@ import { openApiValidator } from '../../shared/openapi.js';
 import { notFoundHandler } from '../../shared/http.js';
 import * as access from '../access/index.js';
 import * as ari from '../ari/index.js';
+import * as bookings from '../bookings/index.js';
 import * as catalog from '../catalog/index.js';
 
 /**
@@ -29,6 +30,35 @@ export function buildPartnerRouter({ rateLimit }) {
   });
   router.get('/availability', read, async (req, res) => {
     res.json(await ari.searchAvailability(ari.parseSearch(req.query)));
+  });
+
+  // Bookings
+  const book = access.requireScope('partner:book');
+  const partnerId = (req) => req.auth.ownerId;
+  router.get('/bookings', read, async (req, res) => {
+    res.json(await bookings.listBookingsForPartner(partnerId(req), req.query));
+  });
+  router.post('/bookings', book, async (req, res) => {
+    const result = await bookings.createBooking(
+      partnerId(req),
+      req.get('Idempotency-Key'),
+      req.body,
+    );
+    if (result.replayed) res.set('Idempotent-Replayed', 'true');
+    res.status(result.status).json(result.body);
+  });
+  router.get('/bookings/:bookingId', read, async (req, res) => {
+    res.json(await bookings.getBookingForPartner(partnerId(req), req.params.bookingId));
+  });
+  router.post('/bookings/:bookingId/cancel', book, async (req, res) => {
+    const result = await bookings.cancelBooking(
+      partnerId(req),
+      req.get('Idempotency-Key'),
+      req.params.bookingId,
+      req.body ?? {},
+    );
+    if (result.replayed) res.set('Idempotent-Replayed', 'true');
+    res.status(result.status).json(result.body);
   });
 
   router.use(notFoundHandler);

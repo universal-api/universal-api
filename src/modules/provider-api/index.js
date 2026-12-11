@@ -2,6 +2,7 @@ import express from 'express';
 import { openApiValidator } from '../../shared/openapi.js';
 import { notFoundHandler } from '../../shared/http.js';
 import * as access from '../access/index.js';
+import * as bookings from '../bookings/index.js';
 import * as mapping from '../mapping/index.js';
 import * as sync from '../sync/index.js';
 
@@ -57,6 +58,15 @@ export function buildProviderRouter({ rateLimit }) {
 
   router.get('/messages/:id', async (req, res) => {
     res.json(await sync.getMessageForProvider(providerId(req), req.params.id));
+  });
+
+  // Bookings: pull fallback and acks.
+  router.get('/bookings', async (req, res) => {
+    res.json(await bookings.listPendingForProvider(providerId(req), req.query));
+  });
+
+  router.post('/bookings/:bookingId/ack', async (req, res) => {
+    res.json(await bookings.ackBooking(providerId(req), req.params.bookingId, req.body));
   });
 
   router.use(notFoundHandler);

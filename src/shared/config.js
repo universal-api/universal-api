@@ -90,6 +90,7 @@ export function loadConfig(env = process.env) {
     isTest: appEnv === 'test',
     port: int('PORT', 3000, { min: 1, max: 65535 }),
     metricsPort: int('METRICS_PORT', 9091, { min: 0, max: 65535 }),
+    workerMetricsPort: int('WORKER_METRICS_PORT', 9092, { min: 0, max: 65535 }),
     logLevel: oneOf('LOG_LEVEL', LOG_LEVELS, 'info'),
     trustProxy: int('TRUST_PROXY_HOPS', 0, { min: 0, max: 10 }),
 

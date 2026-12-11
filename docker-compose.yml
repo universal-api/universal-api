@@ -86,7 +86,7 @@ services:
     environment:
       DATABASE_URL: postgresql://ua:ua@postgres:5432/universal_api
       REDIS_URL: redis://redis:6379
-      METRICS_PORT: '9092'
+      WORKER_METRICS_PORT: '9092'
     depends_on:
       migrate:
         condition: service_completed_successfully

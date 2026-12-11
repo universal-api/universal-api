@@ -161,3 +161,20 @@ export async function computeHorizon(tx, roomTypeIds) {
     ) per_room_type`);
   return row?.horizon ?? null;
 }
+
+/**
+ * Soft hold: take `delta` rooms (negative) or give them back (positive) on every night of a
+ * stay. `source_updated_at` is left alone, so the channel manager's next message for those
+ * nights still wins and becomes the truth again. Counts never go below 0.
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} roomTypeId
+ * @param {string} checkIn
+ * @param {string} checkOut
+ * @param {number} delta
+ */
+export async function adjustAvailability(tx, roomTypeId, checkIn, checkOut, delta) {
+  return tx.$executeRaw`
+    UPDATE availability
+    SET count = GREATEST(count + ${delta}, 0), updated_at = now()
+    WHERE room_type_id = ${roomTypeId} AND date >= ${checkIn}::date AND date < ${checkOut}::date`;
+}

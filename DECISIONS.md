@@ -36,3 +36,22 @@ Choices the brief left open, one line each with the reason. Fixed decisions D1â€
 
 - **Every request gets a request id in an AsyncLocalStorage context**; a pino `mixin` adds it to every log line, so domain code never passes it around.
 - **Response validation errors in tests return 500 with `details.cause`** (test environment only), so a contract drift fails loudly with a readable reason.
+
+## Access
+
+- **Wrong-environment and revoked keys get 401; a valid key on the wrong route group, a missing scope or a suspended account get 403.**
+- **`last_used_at` is throttled in memory per process and in SQL** (`WHERE last_used_at < now - 1 min`), so several api replicas do not all write.
+- **Login is rate limited per client IP** (`RATE_LIMIT_LOGIN_PER_MIN`, default 20) on top of the per-key limits: there is no key before login.
+- **Rate limiting fails open when Redis is down** (`passOnStoreError`): availability of the API matters more than exact limits.
+- **Unknown emails are checked against a dummy argon2 hash**, so login time does not reveal which accounts exist.
+- **Bull Board uses HTTP Basic auth with staff credentials** (any role), cached one minute; browsers cannot send a bearer token for a UI page. CSP is relaxed for that staff-only page only.
+- **The seed revokes the previous keys of the mock accounts and issues new ones** on every run: plaintext keys are never stored, so `.env.sim` can only be rewritten with fresh keys. Seed keys are `ua_test_`, or `ua_live_` when `APP_ENV=production`.
+- **`ADMIN_PASSWORD` must be at least 12 characters** (checked by the seed).
+
+## Catalog and mapping
+
+- **Product sync and ARI processing take the same per-property advisory lock** (`pg_advisory_xact_lock(hashtextextended(property_id))`), so a mapping change never interleaves with an ARI message for that hotel.
+- **Each CM has its own property code namespace**: the same code from two CMs creates two properties. Linking a hotel to a different CM is staff work and is not in the MVP (listed in known gaps).
+- **Catalog reads the connections table in exactly one place**, the visibility rule (`visiblePropertyWhere`), as a read-only relation filter so listing and pagination stay one query. All writes go through the owning module.
+- **Provider code is a lowercase slug and unique**; a duplicate is 409 `invalid_state`.
+- **`maxAdults` greater than `maxOccupancy` is a 400**; duplicate codes in one list are a 400.

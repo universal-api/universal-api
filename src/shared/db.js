@@ -56,3 +56,13 @@ export async function pingDb() {
 export async function disconnectDb() {
   await prisma.$disconnect();
 }
+
+/**
+ * Serialize work on one hotel: ARI processing and product sync for the same property run
+ * one at a time, different properties in parallel. Released at commit or rollback.
+ * @param {import('@prisma/client').Prisma.TransactionClient} tx
+ * @param {string} propertyId
+ */
+export async function lockProperty(tx, propertyId) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${propertyId}, 0))`;
+}

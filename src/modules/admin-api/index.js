@@ -1,18 +1,118 @@
 import express from 'express';
 import { openApiValidator } from '../../shared/openapi.js';
 import { notFoundHandler } from '../../shared/http.js';
+import * as access from '../access/index.js';
+import * as audit from '../audit/index.js';
+import * as catalog from '../catalog/index.js';
+import * as mapping from '../mapping/index.js';
+import * as partners from '../partners/index.js';
+import { buildQueueDashboard } from './queue-dashboard.js';
 
-/** Admin API (/v1/admin/...), used by staff. */
-export function buildAdminRouter() {
-  const router = express.Router();
-  router.use(express.json({ limit: '256kb' }));
-  router.use(openApiValidator('admin'));
-  router.use(notFoundHandler);
-  return router;
+export { buildQueueDashboard };
+
+const LOGIN_PATH = '/auth/login';
+
+/** Run a middleware on every path except staff login. */
+function exceptLogin(middleware) {
+  return (req, res, next) => (req.path === LOGIN_PATH ? next() : middleware(req, res, next));
 }
 
-export function buildQueueDashboard() {
+function onlyLogin(middleware) {
+  return (req, res, next) => (req.path === LOGIN_PATH ? middleware(req, res, next) : next());
+}
+
+/** Staff view of properties: catalog rows plus the current connection from mapping. */
+async function withConnections(properties) {
+  const connections = await mapping.connectionsByProperty(properties.map((p) => p.id));
+  return properties.map((property) => {
+    const connection = connections.get(property.id);
+    return {
+      ...property,
+      connection: connection
+        ? {
+            id: connection.id,
+            providerId: connection.providerId,
+            propertyCode: connection.propertyCode,
+            status: connection.status,
+          }
+        : null,
+    };
+  });
+}
+
+/**
+ * Admin API (/v1/admin/...), used by staff through Swagger UI or Postman.
+ * @param {{ rateLimit: number, loginRateLimit: number }} options
+ */
+export function buildAdminRouter({ rateLimit, loginRateLimit }) {
   const router = express.Router();
+  const adminOnly = access.requireAdminRole();
+  const actor = access.actorOf;
+
+  router.use(onlyLogin(access.rateLimitPerIp('login', loginRateLimit)));
+  router.use(exceptLogin(access.authenticateStaff()));
+  router.use(exceptLogin(access.rateLimitPerPrincipal('admin', rateLimit)));
+  router.use(express.json({ limit: '256kb' }));
+  router.use(openApiValidator('admin'));
+
+  router.post(LOGIN_PATH, async (req, res) => {
+    res.json(await access.login(req.body.email, req.body.password));
+  });
+
+  // Accounts
+  router.get('/providers', async (req, res) => {
+    res.json(await mapping.listProviders(req.query));
+  });
+  router.post('/providers', adminOnly, async (req, res) => {
+    res.status(201).json(await mapping.createProvider(req.body, { actor: actor(req) }));
+  });
+  router.post('/providers/:id/keys', adminOnly, async (req, res) => {
+    const input = { ownerType: 'provider', ownerId: req.params.id, ...req.body };
+    res.status(201).json(await access.issueApiKey(input, { actor: actor(req) }));
+  });
+  router.get('/partners', async (req, res) => {
+    res.json(await partners.listPartners(req.query));
+  });
+  router.post('/partners', adminOnly, async (req, res) => {
+    res.status(201).json(await partners.createPartner(req.body, { actor: actor(req) }));
+  });
+  router.post('/partners/:id/keys', adminOnly, async (req, res) => {
+    const input = { ownerType: 'partner', ownerId: req.params.id, ...req.body };
+    res.status(201).json(await access.issueApiKey(input, { actor: actor(req) }));
+  });
+  router.post('/keys/:id/revoke', adminOnly, async (req, res) => {
+    res.json(await access.revokeApiKey(req.params.id, { actor: actor(req) }));
+  });
+
+  // Properties
+  router.get('/properties', async (req, res) => {
+    const page = await catalog.listPropertiesForAdmin(req.query);
+    res.json({ data: await withConnections(page.data), nextCursor: page.nextCursor });
+  });
+  router.post('/properties/:id/activate', adminOnly, async (req, res) => {
+    const property = await catalog.setPropertyStatus(req.params.id, 'active', {
+      actor: actor(req),
+    });
+    res.json((await withConnections([property]))[0]);
+  });
+  router.post('/properties/:id/suspend', adminOnly, async (req, res) => {
+    const property = await catalog.setPropertyStatus(req.params.id, 'suspended', {
+      actor: actor(req),
+    });
+    res.json((await withConnections([property]))[0]);
+  });
+  router.patch('/properties/:id/content', adminOnly, async (req, res) => {
+    const property = await catalog.updatePropertyContent(req.params.id, req.body, {
+      actor: actor(req),
+    });
+    res.json((await withConnections([property]))[0]);
+  });
+
+  // Monitoring
+  router.get('/audit-logs', async (req, res) => {
+    res.json(await audit.listAuditLogs(req.query));
+  });
+
   router.use(notFoundHandler);
   return router;
 }

@@ -55,3 +55,19 @@ Choices the brief left open, one line each with the reason. Fixed decisions D1â€
 - **Catalog reads the connections table in exactly one place**, the visibility rule (`visiblePropertyWhere`), as a read-only relation filter so listing and pagination stay one query. All writes go through the owning module.
 - **Provider code is a lowercase slug and unique**; a duplicate is 409 `invalid_state`.
 - **`maxAdults` greater than `maxOccupancy` is a 400**; duplicate codes in one list are a 400.
+
+## ARI pipeline
+
+- **PostgreSQL is the source of truth for inbound messages; Redis only carries work.** The message row is written before the job is queued. If queueing fails the request still succeeds and the sweeper (every 30 s, for messages older than `ARI_SWEEP_AFTER_SECONDS`) queues it again. The job id is the message id, so a message is never queued twice at once.
+- **A message is processed in one transaction** under the per-property advisory lock: map codes, write rows, update horizon, mark processed. The status is re-read `FOR UPDATE` inside the lock, so a duplicate job is a no-op.
+- **Any unknown code fails the whole message** with `mapping_error` and nothing is written: a partly applied message would be harder for the CM to reason about than a clean failure and resend.
+- **Newer wins per row using the CM's `sentAt`**, compared with `<=` so a resend with the same `sentAt` (a corrected message) applies. Rows refused by the comparison are reported as `skippedCount`.
+- **Inside one message, a later item wins** for the same night; restriction items merge field by field.
+- **Restriction merge happens in SQL** with explicit presence flags per field (never inferring "omitted" from `null`). The stored row is read with a `LEFT JOIN` under the property lock.
+- **`sentAt` may be at most 5 minutes ahead of our clock**: a CM with a fast clock would otherwise make its own later corrections lose to newer-wins.
+- **Ranges are limited to 750 days per item**, and expansion happens in memory before the bulk write (at most a few hundred thousand rows per message).
+- **Transient failures retry 5 times with exponential backoff starting at 1 s**; the last failure marks the message `failed` and raises an alert. `mapping_error` and other domain errors use no retries.
+- **Horizon** = the earliest of the last availability dates of the property's active room types, null if any active room type has none. Stored on the connection after each message.
+- **Health alerts are computed on read** from the connections table, and logged hourly by a BullMQ job scheduler (one worker runs each tick). Stale is `critical`, short horizon is `warning`.
+- **mock-cm is a separate package with no dependencies** (`node:http`, `fetch`). It holds its own "PMS" state and talks to the API only through the public Provider API with a key issued by the seed.
+- **The e2e suite runs the real API on an ephemeral port and the real ARI worker in-process**, so it needs only PostgreSQL and Redis; the same simulator code runs as a container in the demo.

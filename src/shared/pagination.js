@@ -41,18 +41,21 @@ export function decodeCursor(raw) {
 }
 
 /**
- * Keyset pagination on (createdAt DESC, id DESC). Returns a Prisma where fragment.
+ * Keyset pagination on (<field> DESC, id DESC). Returns a Prisma where fragment.
  * @param {Record<string, any> | null} cursor
+ * @param {string} [field] timestamp column, createdAt by default
  */
-export function newestFirstAfter(cursor) {
+export function newestFirstAfter(cursor, field = 'createdAt') {
   if (!cursor) return {};
-  if (typeof cursor.c !== 'string' || typeof cursor.i !== 'string') {
+  if (
+    typeof cursor.c !== 'string' ||
+    typeof cursor.i !== 'string' ||
+    Number.isNaN(Date.parse(cursor.c))
+  ) {
     throw validationError('Invalid cursor', { fields: [{ path: 'cursor', message: 'invalid' }] });
   }
-  const createdAt = new Date(cursor.c);
-  return {
-    OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: cursor.i } }],
-  };
+  const at = new Date(cursor.c);
+  return { OR: [{ [field]: { lt: at } }, { [field]: at, id: { lt: cursor.i } }] };
 }
 
 export const NEWEST_FIRST = [{ createdAt: 'desc' }, { id: 'desc' }];

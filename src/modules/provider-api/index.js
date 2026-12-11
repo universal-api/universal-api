@@ -3,6 +3,7 @@ import { openApiValidator } from '../../shared/openapi.js';
 import { notFoundHandler } from '../../shared/http.js';
 import * as access from '../access/index.js';
 import * as mapping from '../mapping/index.js';
+import * as sync from '../sync/index.js';
 
 /**
  * Provider API (/v1/provider/...), used by channel managers. The CM is the owner of the key;
@@ -43,6 +44,19 @@ export function buildProviderRouter({ rateLimit }) {
     res.json(
       await mapping.replaceRatePlans(providerId(req), req.params.propertyCode, req.body.ratePlans),
     );
+  });
+
+  router.post('/properties/:propertyCode/ari', async (req, res) => {
+    const { duplicate, message } = await sync.receiveAriMessage(
+      providerId(req),
+      req.params.propertyCode,
+      req.body,
+    );
+    res.status(duplicate ? 200 : 202).json(message);
+  });
+
+  router.get('/messages/:id', async (req, res) => {
+    res.json(await sync.getMessageForProvider(providerId(req), req.params.id));
   });
 
   router.use(notFoundHandler);

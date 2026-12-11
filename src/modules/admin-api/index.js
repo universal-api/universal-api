@@ -6,6 +6,7 @@ import * as audit from '../audit/index.js';
 import * as catalog from '../catalog/index.js';
 import * as mapping from '../mapping/index.js';
 import * as partners from '../partners/index.js';
+import * as sync from '../sync/index.js';
 import { buildQueueDashboard } from './queue-dashboard.js';
 
 export { buildQueueDashboard };
@@ -106,6 +107,29 @@ export function buildAdminRouter({ rateLimit, loginRateLimit }) {
       actor: actor(req),
     });
     res.json((await withConnections([property]))[0]);
+  });
+
+  // Sync
+  router.get('/connections/:id', async (req, res) => {
+    const connection = await mapping.getConnectionDetails(req.params.id);
+    res.json({ ...connection, messageCounts: await sync.countMessagesByStatus(connection.id) });
+  });
+  router.get('/messages', async (req, res) => {
+    res.json(await sync.listMessages(req.query));
+  });
+  router.post('/messages/:id/retry', async (req, res) => {
+    res.status(202).json(await sync.retryMessage(req.params.id, { actor: actor(req) }));
+  });
+
+  // Alerts: most severe first, then oldest first.
+  router.get('/alerts', async (_req, res) => {
+    const alerts = [
+      ...(await sync.failedMessageAlerts()),
+      ...(await mapping.connectionHealthAlerts()),
+    ];
+    const rank = { critical: 0, warning: 1 };
+    alerts.sort((a, b) => rank[a.severity] - rank[b.severity] || a.since.localeCompare(b.since));
+    res.json({ data: alerts });
   });
 
   // Monitoring

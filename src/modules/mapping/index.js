@@ -29,3 +29,4 @@ export {
   connectionsByProperty,
   getConnectionDetails,
 } from './connections.js';
+export { connectionHealthAlerts, checkConnectionHealth } from './health.js';

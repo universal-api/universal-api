@@ -1,0 +1,141 @@
+[
+  {
+    "propertyCode": "HOTEL-A-TBS",
+    "name": "Rustaveli Boutique Hotel",
+    "countryCode": "GE",
+    "city": "Tbilisi",
+    "address": "12 Rustaveli Avenue",
+    "latitude": 41.6977,
+    "longitude": 44.7985,
+    "starRating": 4,
+    "currency": "USD",
+    "timezone": "Asia/Tbilisi",
+    "description": "Boutique hotel on Tbilisi's main avenue.",
+    "roomTypes": [
+      {
+        "roomTypeCode": "STD-DBL",
+        "name": "Standard Double",
+        "maxAdults": 2,
+        "maxChildren": 1,
+        "maxOccupancy": 3,
+        "sim": { "inventory": 8, "basePrice": 80 }
+      },
+      {
+        "roomTypeCode": "DLX-TWN",
+        "name": "Deluxe Twin",
+        "maxAdults": 3,
+        "maxChildren": 1,
+        "maxOccupancy": 3,
+        "sim": { "inventory": 4, "basePrice": 120 }
+      }
+    ],
+    "ratePlans": [
+      {
+        "ratePlanCode": "BB-FLEX",
+        "name": "Bed & Breakfast, flexible",
+        "mealPlan": "BB",
+        "currency": "USD",
+        "roomTypeCodes": ["STD-DBL", "DLX-TWN"],
+        "cancellationPolicy": {
+          "freeUntilDaysBefore": 3,
+          "penalty": { "type": "nights", "value": 1 }
+        },
+        "sim": { "priceFactor": 1 }
+      },
+      {
+        "ratePlanCode": "RO-NR",
+        "name": "Room only, non-refundable",
+        "mealPlan": "RO",
+        "currency": "USD",
+        "roomTypeCodes": ["STD-DBL"],
+        "cancellationPolicy": {
+          "freeUntilDaysBefore": null,
+          "penalty": { "type": "percent", "value": 100 }
+        },
+        "sim": { "priceFactor": 0.85 }
+      }
+    ]
+  },
+  {
+    "propertyCode": "HOTEL-B-BUS",
+    "name": "Black Sea Promenade Hotel",
+    "countryCode": "GE",
+    "city": "Batumi",
+    "address": "5 Ninoshvili Street",
+    "latitude": 41.6519,
+    "longitude": 41.6359,
+    "starRating": 3,
+    "currency": "GEL",
+    "timezone": "Asia/Tbilisi",
+    "description": "Sea-view rooms a minute from the boulevard.",
+    "roomTypes": [
+      {
+        "roomTypeCode": "SEA-DBL",
+        "name": "Sea View Double",
+        "maxAdults": 2,
+        "maxChildren": 2,
+        "maxOccupancy": 4,
+        "sim": { "inventory": 10, "basePrice": 210 }
+      }
+    ],
+    "ratePlans": [
+      {
+        "ratePlanCode": "HB",
+        "name": "Half board",
+        "mealPlan": "HB",
+        "currency": "GEL",
+        "roomTypeCodes": ["SEA-DBL"],
+        "cancellationPolicy": {
+          "freeUntilDaysBefore": 7,
+          "penalty": { "type": "percent", "value": 50 }
+        },
+        "sim": { "priceFactor": 1.2 }
+      }
+    ]
+  },
+  {
+    "propertyCode": "HOTEL-C-KUT",
+    "name": "Kutaisi Old Town Guesthouse",
+    "countryCode": "GE",
+    "city": "Kutaisi",
+    "address": "3 Paliashvili Street",
+    "latitude": 42.2707,
+    "longitude": 42.7047,
+    "starRating": 3,
+    "currency": "USD",
+    "timezone": "Asia/Tbilisi",
+    "description": "Family-run guesthouse near the Colchis fountain.",
+    "roomTypes": [
+      {
+        "roomTypeCode": "DBL",
+        "name": "Double Room",
+        "maxAdults": 2,
+        "maxChildren": 1,
+        "maxOccupancy": 3,
+        "sim": { "inventory": 5, "basePrice": 45 }
+      },
+      {
+        "roomTypeCode": "FAM",
+        "name": "Family Room",
+        "maxAdults": 4,
+        "maxChildren": 2,
+        "maxOccupancy": 5,
+        "sim": { "inventory": 2, "basePrice": 70 }
+      }
+    ],
+    "ratePlans": [
+      {
+        "ratePlanCode": "BB",
+        "name": "Bed & Breakfast",
+        "mealPlan": "BB",
+        "currency": "USD",
+        "roomTypeCodes": ["DBL", "FAM"],
+        "cancellationPolicy": {
+          "freeUntilDaysBefore": 1,
+          "penalty": { "type": "nights", "value": 1 }
+        },
+        "sim": { "priceFactor": 1 }
+      }
+    ]
+  }
+]

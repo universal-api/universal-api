@@ -1,0 +1,14 @@
+{
+  "name": "mock-cm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulated channel manager for the Universal API. Uses only the public HTTP contract.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "cli": "node cli.js"
+  }
+}

@@ -27,6 +27,8 @@ export function createPartnerClient({ baseUrl, apiKey }) {
   return {
     listProperties: (query = '') => call('GET', `/properties${query}`),
     getProperty: (id) => call('GET', `/properties/${encodeURIComponent(id)}`),
+    getAri: (id, params) =>
+      call('GET', `/properties/${encodeURIComponent(id)}/ari?${new URLSearchParams(params)}`),
     search: (params) => call('GET', `/availability?${new URLSearchParams(params)}`),
     book: (key, body) => call('POST', '/bookings', { body, headers: { 'Idempotency-Key': key } }),
     getBooking: (id) => call('GET', `/bookings/${encodeURIComponent(id)}`),

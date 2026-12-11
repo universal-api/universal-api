@@ -16,14 +16,22 @@ import {
   todayIn,
 } from './data.js';
 
-const MAX_ITEMS = 5000;
 const TERMINAL = new Set(['processed', 'failed']);
 
 /**
  * @param {{ client: ReturnType<typeof import('./client.js').createClient>,
- *   hotels: any[], days?: number, log?: (msg: string, fields?: object) => void }} options
+ *   hotels: any[], days?: number, maxItemsPerMessage?: number,
+ *   log?: (msg: string, fields?: object) => void }} options
  */
-export function createSimulator({ client, hotels, days = 365, log = () => {} }) {
+export function createSimulator({
+  client,
+  days = 365,
+  maxItemsPerMessage = 500,
+  log = () => {},
+  hotels: fixtures,
+}) {
+  // Own copy: burst adds synthetic hotels without touching the caller's fixtures.
+  const hotels = [...fixtures];
   const byCode = new Map(hotels.map((hotel) => [hotel.propertyCode, hotel]));
   /** Per-date overrides set through update(): `${code}|${rt}|${date}` -> count, etc. */
   const availabilityOverrides = new Map();
@@ -102,14 +110,14 @@ export function createSimulator({ client, hotels, days = 365, log = () => {} }) 
     return { availability, rates, restrictions };
   }
 
-  /** Split item lists into messages of at most MAX_ITEMS items. */
+  /** Split item lists into messages of at most maxItemsPerMessage items. */
   function toMessages(lists) {
     const messages = [];
     let current = { availability: [], rates: [], restrictions: [] };
     let size = 0;
     for (const kind of ['availability', 'rates', 'restrictions']) {
       for (const item of lists[kind]) {
-        if (size === MAX_ITEMS) {
+        if (size === maxItemsPerMessage) {
           messages.push(current);
           current = { availability: [], rates: [], restrictions: [] };
           size = 0;
@@ -259,6 +267,51 @@ export function createSimulator({ client, hotels, days = 365, log = () => {} }) 
         : sendAndWait(h.propertyCode, lists);
     },
 
+    /**
+     * One random change like a busy PMS makes: a price change, an availability change or a
+     * one-night stop-sell, on a date in the next 90 days of a random hotel.
+     */
+    async randomUpdate() {
+      const pick = (list) => list[Math.floor(Math.random() * list.length)];
+      const h = pick(hotels);
+      const roomType = pick(h.roomTypes);
+      const ratePlan = pick(
+        h.ratePlans.filter((rp) => rp.roomTypeCodes.includes(roomType.roomTypeCode)),
+      );
+      const date = addDays(today(h), 1 + Math.floor(Math.random() * 90));
+      const change = {
+        propertyCode: h.propertyCode,
+        roomTypeCode: roomType.roomTypeCode,
+        dateFrom: date,
+        wait: false,
+      };
+      const kind = pick(['price', 'availability', 'stop_sell']);
+      if (kind === 'price') {
+        const current = pricesOn(h, roomType, ratePlan, date);
+        const factor = 0.9 + Math.random() * 0.2;
+        change.ratePlanCode = ratePlan.ratePlanCode;
+        change.prices = current.map((p) => {
+          const cents = Math.round(Number(p.amount) * 100 * factor);
+          return {
+            adults: p.adults,
+            amount: `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`,
+          };
+        });
+      } else if (kind === 'availability') {
+        change.count = Math.floor(Math.random() * (roomType.sim.inventory + 1));
+      } else {
+        change.ratePlanCode = ratePlan.ratePlanCode;
+        change.restrictions = { closed: true };
+      }
+      log('random update', {
+        kind,
+        propertyCode: h.propertyCode,
+        roomTypeCode: roomType.roomTypeCode,
+        date,
+      });
+      return this.update(change);
+    },
+
     /** Send availability for dates touched by a booking (sold rooms already applied). */
     async pushAvailability(code, roomTypeCode, dateFrom, dateTo) {
       const h = hotel(code);
@@ -298,7 +351,8 @@ export function createSimulator({ client, hotels, days = 365, log = () => {} }) 
      * Chaos modes against the ARI pipeline. Each returns what was sent and what came back,
      * so the caller can check the Universal API handled it.
      */
-    async chaos(mode, { propertyCode = hotels[0].propertyCode, dateOffset = 20 } = {}) {
+    async chaos(mode, options = {}) {
+      const { propertyCode = hotels[0].propertyCode, dateOffset = 20 } = options;
       const h = hotel(propertyCode);
       const roomType = h.roomTypes[0];
       const date = addDays(today(h), dateOffset);
@@ -340,6 +394,35 @@ export function createSimulator({ client, hotels, days = 365, log = () => {} }) 
           return { mode, date, bad, fixed };
         }
         case 'burst': {
+          // N synthetic hotels sync and load at the same time: all must be processed.
+          const count = Math.min(Math.max(Number(options.hotels ?? 5), 1), 50);
+          const burstDays = Number(options.days ?? 30);
+          const template = hotels[0];
+          const tag = randomUUID().slice(0, 6).toUpperCase();
+          const synthetic = Array.from({ length: count }, (_, i) => ({
+            ...template,
+            propertyCode: `BURST-${tag}-${i + 1}`,
+            name: `Burst Hotel ${tag}-${i + 1}`,
+          }));
+          for (const extra of synthetic) {
+            hotels.push(extra);
+            byCode.set(extra.propertyCode, extra);
+          }
+          const results = await Promise.all(
+            synthetic.map(async (extra) => {
+              await this.syncProduct(extra.propertyCode);
+              return this.loadAri(extra.propertyCode, { days: burstDays });
+            }),
+          );
+          const statuses = results.flatMap((r) => r.messages.map((m) => m.result.status));
+          return {
+            mode,
+            hotels: synthetic.map((x) => x.propertyCode),
+            messages: statuses.length,
+            statuses,
+          };
+        }
+        case 'concurrent_updates': {
           // Many small concurrent updates to one hotel: all must be applied, none lost.
           const records = await Promise.all(
             Array.from({ length: 20 }, (_, i) =>

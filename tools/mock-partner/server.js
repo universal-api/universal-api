@@ -1,9 +1,10 @@
 /**
  * Mock partners A and B (port 4002).
- *   POST /webhooks/a, /webhooks/b   signed booking events (signature checked, deliveries deduped)
- *   GET  /health, GET /events?partner=a|b
- *   POST /scenarios/<name>          run a scenario: happy, retry-same-key, price-changed,
- *                                   reject, race, isolation; POST /scenarios/all runs them all
+ *   POST /webhooks/a, /webhooks/b        signed booking events (signature checked, deduped)
+ *   GET  /health
+ *   GET  /control/events?partner=a|b     recorded webhook events, for assertions
+ *   POST /control/scenarios/:name        happy | retry-same-key | price-changed | reject |
+ *                                        race | isolation | all
  */
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -20,15 +21,9 @@ export function log(msg, fields = {}) {
 
 /**
  * @param {{ baseUrl: string, partners: Record<'a' | 'b', { apiKey: string, webhookSecret: string }>,
- *   mockCmUrl?: string, log?: Function, waitTimeoutMs?: number }} options
+ *   log?: Function, waitTimeoutMs?: number }} options
  */
-export function createPartnerSimulator({
-  baseUrl,
-  partners,
-  mockCmUrl,
-  log: logFn = log,
-  waitTimeoutMs,
-}) {
+export function createPartnerSimulator({ baseUrl, partners, log: logFn = log, waitTimeoutMs }) {
   const received = { a: [], b: [] };
   const seen = new Set();
   const clients = {
@@ -38,7 +33,6 @@ export function createPartnerSimulator({
   const runner = createScenarioRunner({
     partners: clients,
     events: (name) => received[name],
-    mockCmUrl,
     log: logFn,
     waitTimeoutMs,
   });
@@ -63,24 +57,24 @@ export function createPartnerSimulator({
 
   const routes = {
     'GET /health': async () => [200, { status: 'ok' }],
-    'GET /events': async (req) => {
+    'GET /control/events': async (req) => {
       const partner = new URL(req.url, 'http://x').searchParams.get('partner') ?? 'a';
       return [200, { partner, events: received[partner] ?? [] }];
     },
     'POST /webhooks/a': webhook('a'),
     'POST /webhooks/b': webhook('b'),
-    'POST /scenarios/all': async () => {
-      const results = [];
-      for (const name of SCENARIOS) results.push(await runner.run(name));
-      return [200, { passed: results.every((r) => r.passed), results }];
-    },
-  };
-  for (const name of SCENARIOS) {
-    routes[`POST /scenarios/${name}`] = async () => {
+    'POST /control/scenarios/:name': async (req) => {
+      const { name } = req.params;
+      if (name === 'all') {
+        const results = [];
+        for (const each of SCENARIOS) results.push(await runner.run(each));
+        const passed = results.every((r) => r.passed);
+        return [passed ? 200 : 500, { passed, results }];
+      }
       const report = await runner.run(name);
       return [report.passed ? 200 : 500, report];
-    };
-  }
+    },
+  };
   return { routes, run: runner.run, received, clients };
 }
 
@@ -99,7 +93,6 @@ async function main() {
       a: { apiKey: env('PARTNER_A_API_KEY'), webhookSecret: env('PARTNER_A_WEBHOOK_SECRET') },
       b: { apiKey: env('PARTNER_B_API_KEY'), webhookSecret: env('PARTNER_B_WEBHOOK_SECRET') },
     },
-    mockCmUrl: process.env.MOCK_CM_URL ?? 'http://localhost:4001',
   });
   const port = Number(process.env.PORT ?? 4002);
   const server = createServer(router(sim.routes, log));

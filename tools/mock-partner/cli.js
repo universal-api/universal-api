@@ -16,7 +16,7 @@ async function call(method, path) {
 }
 
 if (command === 'scenario' && arg) {
-  const { json } = await call('POST', `/scenarios/${arg}`);
+  const { json } = await call('POST', `/control/scenarios/${encodeURIComponent(arg)}`);
   const reports = json.results ?? [json];
   for (const report of reports) {
     console.log(`${report.passed ? 'PASS' : 'FAIL'}  ${report.name}`);
@@ -27,7 +27,7 @@ if (command === 'scenario' && arg) {
   }
   process.exitCode = reports.every((r) => r.passed) ? 0 : 1;
 } else if (command === 'events') {
-  const { json } = await call('GET', `/events?partner=${arg ?? 'a'}`);
+  const { json } = await call('GET', `/control/events?partner=${arg ?? 'a'}`);
   console.log(JSON.stringify(json, null, 2));
 } else {
   console.log('usage: node cli.js scenario <name|all> | events [a|b]');

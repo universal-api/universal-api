@@ -7,6 +7,7 @@ import * as access from '../access/index.js';
 import * as audit from '../audit/index.js';
 import * as bookings from '../bookings/index.js';
 import * as catalog from '../catalog/index.js';
+import * as certification from '../certification/index.js';
 import * as delivery from '../delivery/index.js';
 import * as mapping from '../mapping/index.js';
 import * as partners from '../partners/index.js';
@@ -181,6 +182,24 @@ export function buildAdminRouter({ rateLimit, loginRateLimit }) {
   });
 
   // Monitoring
+  // Certification
+  router.get('/certifications', async (req, res) => {
+    res.json(await certification.listCertifications(req.query));
+  });
+  router.post('/certifications', adminOnly, async (req, res) => {
+    res.status(201).json(await certification.startCertification(req.body, { actor: actor(req) }));
+  });
+  router.get('/certifications/:id', async (req, res) => {
+    res.json(await certification.getCertification(req.params.id));
+  });
+  router.patch('/certifications/:id/cases/:caseCode', adminOnly, async (req, res) => {
+    res.json(
+      await certification.recordCase(req.params.id, req.params.caseCode, req.body, {
+        actor: actor(req),
+      }),
+    );
+  });
+
   router.get('/audit-logs', async (req, res) => {
     res.json(await audit.listAuditLogs(req.query));
   });

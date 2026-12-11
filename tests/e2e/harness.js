@@ -65,7 +65,7 @@ export async function startHarness({ days = 365, bookings = false } = {}) {
     webhookSecret: cm.webhookSecret,
     log: quiet,
   });
-  cmServer.setHandler(router(createRoutes(simulator, desk.routes), quiet));
+  cmServer.setHandler(router(createRoutes(simulator, desk.routes, desk.chaos), quiet));
 
   let partnerSim = null;
   let partnerServer = null;
@@ -87,7 +87,6 @@ export async function startHarness({ days = 365, bookings = false } = {}) {
         a: { apiKey: a.apiKey, webhookSecret: a.webhookSecret },
         b: { apiKey: b.apiKey, webhookSecret: b.webhookSecret },
       },
-      mockCmUrl: cmServer.url,
       log: quiet,
       waitTimeoutMs: 30_000,
     });

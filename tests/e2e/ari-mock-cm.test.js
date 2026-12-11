@@ -193,8 +193,8 @@ describe('mock-cm against the Universal API', () => {
     expect(await availability(result.date)).toBe(4);
   });
 
-  it('applies a burst of concurrent updates without losing any', async () => {
-    const result = await h.simulator.chaos('burst', {
+  it('applies concurrent updates to one hotel without losing any', async () => {
+    const result = await h.simulator.chaos('concurrent_updates', {
       propertyCode: hotel.propertyCode,
       dateOffset: 100,
     });
@@ -202,6 +202,17 @@ describe('mock-cm against the Universal API', () => {
     for (let i = 0; i < 20; i += 1) {
       expect(await availability(addDays(result.date, i))).toBe(i % 5);
     }
+  });
+
+  it('processes a burst of synthetic hotels loading at once', async () => {
+    const result = await h.simulator.chaos('burst', { hotels: 5, days: 60 });
+    expect(result.hotels).toHaveLength(5);
+    expect(result.statuses.length).toBeGreaterThanOrEqual(5);
+    expect(result.statuses.every((status) => status === 'processed')).toBe(true);
+    const properties = await prisma.connection.count({
+      where: { propertyCode: { in: result.hotels }, status: 'active' },
+    });
+    expect(properties).toBe(5);
   });
 
   it('loads every fixture hotel', async () => {

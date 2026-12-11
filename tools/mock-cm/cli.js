@@ -8,10 +8,12 @@
  *   node cli.js update PROPERTY_CODE ROOM_TYPE DATE_FROM [DATE_TO] [--count N]
  *                      [--rate-plan CODE --price ADULTS=AMOUNT ...] [--closed true|false]
  *                      [--min-stay N] [--max-stay N|null]
- *   node cli.js chaos duplicate|out_of_order|unknown_code|burst [PROPERTY_CODE]
- *   node cli.js bookings                 (received booking events and acks)
- *   node cli.js mode auto|manual|reject|slow|down   (how the next bookings are answered)
- *   node cli.js ack BOOKING_ID confirm|reject [REASON]
+ *   node cli.js chaos duplicate|out_of_order|unknown_code|concurrent_updates [PROPERTY_CODE]
+ *   node cli.js chaos burst [HOTELS] [DAYS]          (synthetic hotels loading at once)
+ *   node cli.js chaos webhook_down|webhook_up|pull   (503 on webhooks; pull pending and ack)
+ *   node cli.js bookings                              (received booking events and acks)
+ *   node cli.js ack-mode confirm|reject|never [DELAY_MS]
+ *   node cli.js ack BOOKING_ID confirm|reject [REASON] [--type create|cancel]
  */
 const base = process.env.MOCK_CM_URL ?? 'http://localhost:4001';
 
@@ -88,20 +90,34 @@ switch (command) {
     break;
   }
   case 'chaos':
-    await call('POST', '/control/chaos', { mode: first, propertyCode: second });
+    await call(
+      'POST',
+      `/control/chaos/${encodeURIComponent(first ?? '')}`,
+      first === 'burst'
+        ? { hotels: second ? Number(second) : undefined, days: third ? Number(third) : undefined }
+        : { propertyCode: second },
+    );
     break;
   case 'bookings':
-    await call('GET', '/bookings');
+    await call('GET', '/control/bookings');
     break;
-  case 'mode':
-    await call('POST', '/control/mode', { mode: first });
+  case 'ack-mode':
+    await call('PUT', '/control/ack-mode', {
+      mode: first,
+      delayMs: second === undefined ? undefined : Number(second),
+    });
     break;
   case 'ack':
-    await call('POST', '/control/ack', { bookingId: first, result: second, reason: third });
+    await call('POST', '/control/ack', {
+      bookingId: first,
+      result: second,
+      reason: third,
+      type: options.type ?? 'create',
+    });
     break;
   default:
     console.log(
-      'usage: node cli.js state|sync|load|update|chaos|bookings|mode|ack ... (see file header)',
+      'usage: node cli.js state|sync|load|update|chaos|bookings|ack-mode|ack ... (see file header)',
     );
     process.exitCode = 2;
 }

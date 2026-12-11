@@ -1,0 +1,66 @@
+# The full demo: api, worker, postgres, redis (docker-compose.yml) plus both simulators.
+#   docker compose -f docker-compose.yml -f docker-compose.sim.yml up -d
+# The seed service creates the admin, the Mock CM provider and Mock Partners A and B with
+# fresh test keys, and writes their keys and webhook secrets to a volume the simulators read.
+# Nothing here is used in production.
+
+services:
+  seed:
+    build: .
+    command: ['node', 'prisma/seed.js']
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://ua:ua@postgres:5432/universal_api
+      REDIS_URL: redis://redis:6379
+      SIM_ENV_FILE: /sim/sim.env
+    volumes:
+      - simenv:/sim
+    user: root
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: 'no'
+
+  mock-cm:
+    image: node:26-bookworm-slim
+    working_dir: /app
+    command: ['node', '--env-file=/sim/sim.env', 'server.js']
+    environment:
+      UA_BASE_URL: http://api:3000/v1
+      PORT: '4001'
+      MOCK_CM_AUTO_SYNC: 'true'
+      MOCK_CM_ACK_MODE: confirm
+      MOCK_CM_UPDATE_INTERVAL_MS: '0'
+    volumes:
+      - ./tools/mock-cm:/app:ro
+      - simenv:/sim:ro
+    ports:
+      - '4001:4001'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+
+  mock-partner:
+    image: node:26-bookworm-slim
+    working_dir: /app
+    command: ['node', '--env-file=/sim/sim.env', 'server.js']
+    environment:
+      UA_BASE_URL: http://api:3000/v1
+      PORT: '4002'
+    volumes:
+      - ./tools/mock-partner:/app:ro
+      - simenv:/sim:ro
+    ports:
+      - '4002:4002'
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+
+volumes:
+  simenv:

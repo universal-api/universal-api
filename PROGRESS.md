@@ -1,13 +1,13 @@
 # Progress
 
-| Phase                      | Status      | Checks                                                                                                                |
-| -------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------- |
-| 0. Foundation and contract | Done        | Compose starts (migrate, api, worker, postgres, redis); `redocly lint` clean; migration applies; lint and tests green |
-| 1. Access and catalog      | Done        | Integration tests for auth, scopes, rate limits, isolation and C01                                                    |
-| 2. ARI pipeline            | Done        | C01-C09 pass against mock-cm over HTTP with the real worker (`npm run test:e2e`); 365-day load of 10x3 in about 3 s   |
-| 3. Search                  | Done        | Partner content, ARI calendar and search tests; volume seed; p95 248 ms for 50 hotels x 14 nights (target 300)        |
-| 4. Bookings and delivery   | Done        | C10-C14 and the six partner scenarios pass over HTTP with both simulators; standalone processes smoke-tested          |
-| 5. Hardening and docs      | Not started |                                                                                                                       |
+| Phase                      | Status | Checks                                                                                                                |
+| -------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| 0. Foundation and contract | Done   | Compose starts (migrate, api, worker, postgres, redis); `redocly lint` clean; migration applies; lint and tests green |
+| 1. Access and catalog      | Done   | Integration tests for auth, scopes, rate limits, isolation and C01                                                    |
+| 2. ARI pipeline            | Done   | C01-C09 pass against mock-cm over HTTP with the real worker (`npm run test:e2e`); 365-day load of 10x3 in about 3 s   |
+| 3. Search                  | Done   | Partner content, ARI calendar and search tests; volume seed; p95 248 ms for 50 hotels x 14 nights (target 300)        |
+| 4. Bookings and delivery   | Done   | C10-C14 and the six partner scenarios pass over HTTP with both simulators; standalone processes smoke-tested          |
+| 5. Hardening and docs      | Done   | Lint, unit, integration and e2e green locally; the README demo from a clean copy passes every scenario in Compose     |
 
 ## Phase 0: what works
 
@@ -49,14 +49,26 @@
 - Admin API: `GET /v1/admin/bookings` (with ack due time), `GET /v1/admin/webhook-deliveries`, `POST /v1/admin/webhook-deliveries/{id}/retry`, `POST /v1/admin/connections/{id}/resync`; `/v1/admin/alerts` now also lists failed deliveries and ack timeouts.
 - `delivery` module: transactional outbox, signed webhooks, 8-step retry schedule with a 10 s timeout, sweeper, failure alerts. `bookings` module: create, ack, cancel, queries, idempotency, states.
 - Worker: delivery worker plus schedules `delivery-sweep` (30 s), `ack-timeouts` (5 min) and `idempotency-purge` (daily). Its metrics moved to `WORKER_METRICS_PORT` (9092) so api and worker can run side by side.
-- `tools/mock-cm` booking desk (modes auto, reject, manual, slow, down, silent; pull fallback) and `tools/mock-partner` (partners A and B, six scenarios, CLI).
+- `tools/mock-cm` booking desk (signature check, dedupe, acks, pull fallback) and `tools/mock-partner` (partners A and B, six scenarios, CLI); both reworked in Phase 5 to match spec section 12.
 - Smoke run of the standalone processes (api, worker, mock-cm, mock-partner, fresh database, seed with local webhook URLs): all six scenarios pass through `node tools/mock-partner/cli.js scenario all`, including 12 concurrent bookings for 10 rooms (10 sold, 2 refused); no warnings or errors in any log; no guest names, keys or secrets in the api or worker logs.
+
+## Phase 5: what works
+
+- Certification: `POST /v1/admin/certifications`, `GET /v1/admin/certifications[/{id}]`, `PATCH /v1/admin/certifications/{id}/cases/{caseCode}`; runs start with C01-C14 pending and pass, fail or reopen from the case results; admin-only writes, audited.
+- C10-C14 now match the spec exactly: C13 is "webhook endpoint down, the CM pulls and acks", C14 is "hotel switched off with DELETE, sellable again after the next property PUT". Webhook signature, replay-window and dedupe checks stay as an extra e2e case.
+- Simulators per spec section 12: mock-cm ack modes `confirm`/`reject`/`never` with a delay (env or `PUT /control/ack-mode`), `[sim:reject]`, `[sim:never]`, `[sim:delay=N]` markers, `POST /control/chaos/:mode` (adds `burst` of synthetic hotels, `webhook_down`, `webhook_up`, `pull`), `GET /control/bookings`, 500-item messages, optional random updates. mock-partner: `/control/events`, `/control/scenarios/:name`, price-changed with +0.01, reject via `[sim:reject]` with availability restored, race with `available + 1` and `not_available` for the loser.
+- Observability: integration tests for `/metrics` (request durations by route group, ARI, delivery and booking counters; not on the public port), Bull Board (staff Basic auth, all three queues) and unit tests for log redaction (credentials, signatures, secrets, passwords, guest names at every depth used).
+- Unit tests for the booking state machine, cancellation penalties at the free-until boundary and across time zones, webhook signing and verification, and API key generation.
+- `docker-compose.sim.yml` (seed, mock-cm, mock-partner), `scripts/activate-properties.js`, `generate-secrets.js --fill`, README, provider and partner integration guides, certification checklist, CI workflow (`lint`, `test`, `e2e`, and `demo`, which runs the README demo in Compose).
+- The worker's metrics moved to `WORKER_METRICS_PORT` and `Retry-After` is now also sent on 409 for an idempotency key still in progress.
+- Demo check: a copy of exactly the files git tracks (no `.env`, no `node_modules`), run with the README steps as its own Compose project: images built, seed, 3 hotels synced and loaded, activated, all six scenarios `PASS` (11 concurrent bookings for 10 rooms: 10 sold, 1 `not_available`); health, ready, the three Swagger pages and Bull Board (401 without login) answered; metrics counted 15 bookings and 58 delivered webhooks; no warning or error lines and no guest names, keys or secrets in the api and worker logs.
 
 ## Performance
 
 | Measure                                                                                                                                            | Target       | Measured                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | -------------------------------------------------------------- |
 | 365-day ARI load, 10 room types x 3 rate plans (36,500 rows, 2 messages), push to processed, local Docker Postgres                                 | < 10 s       | 2.8-3.6 s (3 runs)                                             |
+| Same load sent the way the mock CM now sends it (500-item messages, 11 messages after range compression)                                           | < 10 s       | 3.8 s                                                          |
 | Search, 50 hotels x 14 nights, 1,500 offers (1.9 MB) per response, volume data (730k availability, 5.0M rates, 2.2M restrictions rows), one client | p95 < 300 ms | p50 150 ms, p95 248 ms, p99 289 ms (300 requests)              |
 | Same search, 4 concurrent clients, one API process                                                                                                 | (no target)  | p50 406 ms, p95 524 ms; 9.6 searches/s per process (CPU-bound) |
 
@@ -70,9 +82,9 @@ What moved search from p95 1.77 s to 248 ms: aggregating stay rows in SQL (about
 
 | Suite       | Tests |
 | ----------- | ----- |
-| Unit        | 40    |
-| Integration | 94    |
-| E2E         | 25    |
+| Unit        | 52    |
+| Integration | 102   |
+| E2E         | 27    |
 
 ## Known gaps
 
@@ -80,4 +92,7 @@ What moved search from p95 1.77 s to 248 ms: aggregating stay rows in SQL (about
 - Bookings are for one room type and rate plan (all rooms the same), as in the spec's offer model.
 - The horizon and stale checks use the UTC date, not the hotel's time zone; the difference is at most one day against a 360-day threshold.
 - There is no admin endpoint to move a hotel from one CM to another (link a new connection to an existing property). The 409 guard for it exists and is tested.
+- The CI workflow has not run on GitHub yet: nothing has been pushed. Each job's commands were run locally (lint, unit + integration, e2e, and the Compose demo from a clean copy) and passed.
+- Two-factor staff login is planned, not in the MVP (spec section 11).
+- Alerts are log lines plus `GET /v1/admin/alerts`; nothing pages anyone yet.
 - One API process serves about 10 searches/s of the largest size (50 hotels, 1,500 offers); more throughput needs more api replicas (the api is stateless).

@@ -4,9 +4,10 @@
  *
  *   happy           search, book, confirmed by the hotel, cancel, cancelled
  *   retry-same-key  the same Idempotency-Key returns the same booking; another body is refused
- *   price-changed   a stale expected total gets 409 price_changed; rebooking at the new price works
- *   reject          the hotel rejects (mock-cm in reject mode); booking.rejected arrives
- *   race            partners A and B race for the last rooms; never oversold
+ *   price-changed   expected total + 0.01 gets 409 price_changed; booking at the current price works
+ *   reject          [sim:reject] in specialRequests: booking.rejected arrives, availability restored
+ *   race            available + 1 concurrent bookings (A and B): exactly `available` succeed,
+ *                   the rest get 409 not_available
  *   isolation       partner B cannot see or cancel partner A's booking
  */
 import { randomUUID } from 'node:crypto';
@@ -28,16 +29,9 @@ function addDays(date, days) {
 
 /**
  * @param {{ partners: Record<'a' | 'b', ReturnType<typeof import('./client.js').createPartnerClient>>,
- *   events: (partner: string) => any[], mockCmUrl?: string, log?: Function,
- *   waitTimeoutMs?: number }} context
+ *   events: (partner: string) => any[], log?: Function, waitTimeoutMs?: number }} context
  */
-export function createScenarioRunner({
-  partners,
-  events,
-  mockCmUrl,
-  log = () => {},
-  waitTimeoutMs = 60_000,
-}) {
+export function createScenarioRunner({ partners, events, log = () => {}, waitTimeoutMs = 60_000 }) {
   let stayOffset = 20;
   const key = () => `mp-${randomUUID()}`;
 
@@ -101,14 +95,14 @@ export function createScenarioRunner({
     throw new StepFailed(`no ${event} for ${bookingId} within ${waitTimeoutMs} ms`);
   }
 
-  async function setCmMode(mode) {
-    if (!mockCmUrl) throw new StepFailed('MOCK_CM_URL is not set');
-    const res = await fetch(`${mockCmUrl}/control/mode`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode }),
-    });
-    if (!res.ok) throw new StepFailed(`mock-cm mode ${mode}: HTTP ${res.status}`);
+  /** The offer for the same room type and rate plan in a fresh search, or null. */
+  async function sameOffer(partner, { propertyId, checkIn, checkOut, offer }) {
+    const res = await partner.search({ propertyIds: propertyId, checkIn, checkOut, adults: '2' });
+    return (
+      res.body.properties?.[0]?.offers.find(
+        (o) => o.roomType.id === offer.roomType.id && o.ratePlan.id === offer.ratePlan.id,
+      ) ?? null
+    );
   }
 
   /** Cancel a booking once confirmed, so scenarios leave inventory as they found it. */
@@ -176,17 +170,21 @@ export function createScenarioRunner({
 
     async 'price-changed'(step) {
       const { offer } = await step('search', () => findOffer());
-      // One unit more than the quoted price, computed in integer cents.
+      // The quoted total plus one cent, computed in integer cents.
       const [units, cents] = offer.total.amount.split('.').map(Number);
-      const staleCents = units * 100 + cents + 100;
+      const staleCents = units * 100 + cents + 1;
       const stale = {
         amount: `${Math.floor(staleCents / 100)}.${String(staleCents % 100).padStart(2, '0')}`,
         currency: offer.total.currency,
       };
-      const current = await step('stale expected total: 409 price_changed', async () => {
+      const current = await step('expected total + 0.01: 409 price_changed', async () => {
         const res = await partners.a.book(key(), bookingBody(offer, { expectedTotal: stale }));
         if (res.status !== 409 || res.body.error.code !== 'price_changed')
           throw new StepFailed(`HTTP ${res.status}`);
+        if (res.body.error.details.currentTotal.amount !== offer.total.amount)
+          throw new StepFailed(
+            `currentTotal ${JSON.stringify(res.body.error.details.currentTotal)}`,
+          );
         return res.body.error.details.currentTotal;
       });
       const booked = await step('book at the current price', async () => {
@@ -198,57 +196,60 @@ export function createScenarioRunner({
     },
 
     async reject(step) {
-      await step('mock-cm in reject mode', () => setCmMode('reject'));
-      try {
-        const { offer } = await step('search', () => findOffer());
-        const booked = await step('book', async () => {
-          const res = await partners.a.book(key(), bookingBody(offer));
-          if (res.status !== 201) throw new StepFailed(`HTTP ${res.status}`);
-          return res.body;
-        });
-        await step('booking.rejected with a reason', async () => {
-          const got = await waitFor('a', booked.id, 'booking.rejected', 'rejected');
-          const reason = got.body.reason ?? got.body.rejectionReason;
-          if (!reason) throw new StepFailed('no reason');
-          return { reason };
-        });
-      } finally {
-        await setCmMode('auto');
-      }
+      const found = await step('search', () => findOffer());
+      const before = found.offer.available;
+      const booked = await step('book with [sim:reject]', async () => {
+        const res = await partners.a.book(
+          key(),
+          bookingBody(found.offer, { specialRequests: 'Quiet room please [sim:reject]' }),
+        );
+        if (res.status !== 201) throw new StepFailed(`HTTP ${res.status}`);
+        return res.body;
+      });
+      await step('booking.rejected with a reason', async () => {
+        const got = await waitFor('a', booked.id, 'booking.rejected', 'rejected');
+        const reason = got.body.reason ?? got.body.rejectionReason;
+        if (!reason) throw new StepFailed('no reason');
+        return { reason };
+      });
+      await step('availability restored', async () => {
+        const again = await sameOffer(partners.a, found);
+        if (again?.available !== before)
+          throw new StepFailed(`available ${again?.available ?? 0}, expected ${before}`);
+        return { available: again.available };
+      });
     },
 
     async race(step) {
-      const { propertyId, checkIn, checkOut, offer } = await step('search', () => findOffer());
-      const left = offer.available;
-      const attempts = left + 2;
-      const results = await step(`${attempts} concurrent bookings for ${left} rooms`, async () => {
-        const runs = Array.from({ length: attempts }, async (_, i) => {
-          const partner = i % 2 === 0 ? partners.a : partners.b;
-          const fresh = await partner.search({
-            propertyIds: propertyId,
-            checkIn,
-            checkOut,
-            adults: '2',
-          });
-          const same = fresh.body.properties[0]?.offers.find(
-            (o) => o.roomType.id === offer.roomType.id && o.ratePlan.id === offer.ratePlan.id,
-          );
-          if (!same) return { partner: i % 2 === 0 ? 'a' : 'b', status: 409 };
-          const res = await partner.book(key(), bookingBody(same));
-          return {
-            partner: i % 2 === 0 ? 'a' : 'b',
-            status: res.status,
-            id: res.body?.id,
-            code: res.body?.error?.code,
-          };
-        });
-        return Promise.all(runs);
+      const found = await step('search', () => findOffer());
+      const left = found.offer.available;
+      const attempts = left + 1;
+      const offers = await step('both partners get the offer', async () => {
+        const forB = await sameOffer(partners.b, found);
+        if (!forB) throw new StepFailed('partner B sees no offer');
+        return { a: found.offer, b: forB };
       });
-      await step('exactly the free rooms were sold', async () => {
+      const results = await step(`${attempts} concurrent bookings for ${left} rooms`, () =>
+        Promise.all(
+          Array.from({ length: attempts }, async (_, i) => {
+            const name = i % 2 === 0 ? 'a' : 'b';
+            const res = await partners[name].book(key(), bookingBody(offers[name]));
+            return {
+              partner: name,
+              status: res.status,
+              id: res.body?.id,
+              code: res.body?.error?.code,
+            };
+          }),
+        ),
+      );
+      await step('exactly the free rooms were sold; the rest got not_available', async () => {
         const sold = results.filter((r) => r.status === 201);
-        const refused = results.filter((r) => r.status === 409);
+        const refused = results.filter((r) => r.status === 409 && r.code === 'not_available');
         if (sold.length !== left || refused.length !== attempts - left) {
-          throw new StepFailed(`sold ${sold.length}, refused ${refused.length}, rooms ${left}`);
+          throw new StepFailed(
+            `sold ${sold.length}, refused ${refused.length}, rooms ${left}: ${JSON.stringify(results.filter((r) => r.status !== 201))}`,
+          );
         }
         return { sold: sold.length, refused: refused.length };
       });

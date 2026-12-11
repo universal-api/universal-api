@@ -36,14 +36,42 @@ export function parseJson(text) {
 }
 
 /**
- * Route table: { 'GET /path': handler(req, body, rawBody) }. Handlers return [status, json].
+ * Find the handler for a request. Keys look like 'GET /path' or 'POST /control/chaos/:mode';
+ * `:name` segments are put on req.params.
+ */
+function match(routes, method, path) {
+  const exact = routes[`${method} ${path}`];
+  if (exact) return { handler: exact, params: {} };
+  const parts = path.split('/');
+  for (const [key, handler] of Object.entries(routes)) {
+    const [keyMethod, pattern] = key.split(' ');
+    if (keyMethod !== method || !pattern.includes(':')) continue;
+    const patternParts = pattern.split('/');
+    if (patternParts.length !== parts.length) continue;
+    const params = {};
+    const ok = patternParts.every((part, i) => {
+      if (part.startsWith(':')) {
+        params[part.slice(1)] = decodeURIComponent(parts[i]);
+        return parts[i] !== '';
+      }
+      return part === parts[i];
+    });
+    if (ok) return { handler, params };
+  }
+  return null;
+}
+
+/**
+ * Route table: { 'GET /path': handler(req, rawBody) }. Handlers return [status, json].
  * @param {Record<string, Function>} routes
  */
 export function router(routes, log) {
   return async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
-    const handler = routes[`${req.method} ${path}`];
-    if (!handler) return sendJson(res, 404, { error: 'not found' });
+    const found = match(routes, req.method, path);
+    if (!found) return sendJson(res, 404, { error: 'not found' });
+    req.params = found.params;
+    const { handler } = found;
     try {
       const raw = await readBody(req);
       const [status, body] = await handler(req, raw);

@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Universal API - live demo</title>
+    <style>
+      :root {
+        --b2b: #2563eb;
+        --ua: #7c3aed;
+        --cm: #0d9488;
+        --ok: #15803d;
+        --warn: #b45309;
+        --err: #b91c1c;
+        --muted: #6b7280;
+        --line: #e5e7eb;
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --text: #111827;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        color: var(--text);
+        background: var(--bg);
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        background: var(--card);
+        border-bottom: 1px solid var(--line);
+        padding: 10px 16px 12px;
+      }
+      header h1 {
+        font-size: 15px;
+        margin: 0 0 8px;
+        font-weight: 600;
+      }
+      header h1 span {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .strip {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr 1.25fr 1fr;
+        align-items: center;
+      }
+      .node {
+        justify-self: center;
+        padding: 6px 14px;
+        border-radius: 999px;
+        color: #fff;
+        font-weight: 600;
+        font-size: 13px;
+        z-index: 2;
+        transition: box-shadow 0.2s;
+      }
+      .node.b2b {
+        background: var(--b2b);
+      }
+      .node.ua {
+        background: var(--ua);
+      }
+      .node.cm {
+        background: var(--cm);
+      }
+      .node.pulse {
+        box-shadow: 0 0 0 6px rgba(124, 58, 237, 0.18);
+      }
+      .wire {
+        position: absolute;
+        top: 50%;
+        height: 2px;
+        background: var(--line);
+        z-index: 1;
+      }
+      .dot {
+        position: absolute;
+        top: 50%;
+        width: 12px;
+        height: 12px;
+        margin: -6px 0 0 -6px;
+        border-radius: 50%;
+        z-index: 3;
+        transition: left 0.9s ease-in-out;
+      }
+      main {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+        gap: 12px;
+        padding: 12px;
+      }
+      .col {
+        min-height: 0;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px;
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .col.b2b .card h2 {
+        color: var(--b2b);
+      }
+      .col.ua .card h2 {
+        color: var(--ua);
+      }
+      .col.cm .card h2 {
+        color: var(--cm);
+      }
+      .card h2 .grow {
+        flex: 1;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 0 0 8px;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      input,
+      select {
+        font: inherit;
+        color: var(--text);
+        padding: 5px 7px;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        background: #fff;
+        min-width: 0;
+        width: 100%;
+      }
+      .row {
+        display: grid;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .r2 {
+        grid-template-columns: 1fr 1fr;
+      }
+      .r3 {
+        grid-template-columns: 1fr 1fr 1fr;
+      }
+      .r4 {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      button {
+        font: inherit;
+        font-size: 13px;
+        padding: 5px 11px;
+        border-radius: 6px;
+        border: 1px solid #d1d5db;
+        background: #fff;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #f3f4f6;
+      }
+      button.primary {
+        color: #fff;
+        border-color: transparent;
+      }
+      .col.b2b button.primary {
+        background: var(--b2b);
+      }
+      .col.cm button.primary {
+        background: var(--cm);
+      }
+      button.primary:hover {
+        filter: brightness(1.08);
+      }
+      button.small {
+        font-size: 12px;
+        padding: 2px 8px;
+      }
+      button.on {
+        background: var(--text);
+        color: #fff;
+        border-color: var(--text);
+      }
+      .seg {
+        display: inline-flex;
+      }
+      .seg button {
+        border-radius: 0;
+        margin-left: -1px;
+      }
+      .seg button:first-child {
+        border-radius: 6px 0 0 6px;
+        margin-left: 0;
+      }
+      .seg button:last-child {
+        border-radius: 0 6px 6px 0;
+      }
+      .item {
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px 10px;
+        margin-bottom: 6px;
+      }
+      .item .top {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+      }
+      .item .top b {
+        flex: 1;
+      }
+      .item .sub {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .item .actions {
+        margin-top: 6px;
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .price {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .pill {
+        display: inline-block;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: #f3f4f6;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .pill.ok {
+        background: #dcfce7;
+        color: var(--ok);
+      }
+      .pill.warn {
+        background: #fef3c7;
+        color: var(--warn);
+      }
+      .pill.err {
+        background: #fee2e2;
+        color: var(--err);
+      }
+      .pill.pending {
+        background: #e0e7ff;
+        color: #3730a3;
+      }
+      .empty {
+        color: var(--muted);
+        font-size: 12px;
+        padding: 6px 0;
+      }
+      .tl {
+        display: flex;
+        flex-direction: column;
+      }
+      .ev {
+        display: grid;
+        grid-template-columns: 78px 96px 1fr;
+        gap: 10px;
+        align-items: start;
+        padding: 7px 4px;
+        border-bottom: 1px solid var(--line);
+      }
+      .ev.fresh {
+        animation: flash 2.4s ease-out;
+      }
+      @keyframes flash {
+        from {
+          background: #ede9fe;
+        }
+        to {
+          background: transparent;
+        }
+      }
+      .ev time {
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        font-size: 12px;
+        padding-top: 2px;
+      }
+      .lanes {
+        position: relative;
+        height: 18px;
+        margin-top: 2px;
+      }
+      .lanes i {
+        position: absolute;
+        top: 5px;
+        width: 8px;
+        height: 8px;
+        margin-left: -4px;
+        border-radius: 50%;
+        background: #d1d5db;
+      }
+      .lanes i.l0 {
+        left: 6%;
+      }
+      .lanes i.l1 {
+        left: 50%;
+      }
+      .lanes i.l2 {
+        left: 94%;
+      }
+      .lanes .arrow {
+        position: absolute;
+        top: 8px;
+        height: 2px;
+      }
+      .lanes .arrow::after {
+        content: '';
+        position: absolute;
+        top: -4px;
+        border: 5px solid transparent;
+      }
+      .lanes .arrow.right::after {
+        right: -6px;
+        border-left-color: inherit;
+        border-left-width: 7px;
+      }
+      .lanes .arrow.left::after {
+        left: -6px;
+        border-right-color: inherit;
+        border-right-width: 7px;
+      }
+      .ev .what b {
+        font-weight: 600;
+      }
+      .ev .what .sub {
+        color: var(--muted);
+        font-size: 12px;
+        word-break: break-word;
+      }
+      .ev details summary {
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 12px;
+        list-style: none;
+      }
+      .ev details summary::before {
+        content: '▸ ';
+      }
+      .ev details[open] summary::before {
+        content: '▾ ';
+      }
+      pre {
+        margin: 4px 0 0;
+        padding: 8px;
+        background: #f9fafb;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font-size: 11px;
+        max-height: 260px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .legend {
+        display: flex;
+        gap: 14px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .legend span::before {
+        content: '';
+        display: inline-block;
+        width: 10px;
+        height: 3px;
+        margin-right: 5px;
+        vertical-align: middle;
+        background: var(--c);
+      }
+      #toast {
+        position: fixed;
+        bottom: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--text);
+        color: #fff;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        opacity: 0;
+        transition: opacity 0.25s;
+        pointer-events: none;
+        max-width: 80vw;
+        z-index: 10;
+      }
+      #toast.show {
+        opacity: 1;
+      }
+      #toast.err {
+        background: var(--err);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Universal API live demo <span>· local simulators, test data only</span></h1>
+      <div class="strip" id="strip">
+        <div class="node b2b" id="n-b2b">B2B platform</div>
+        <div class="node ua" id="n-ua">Universal API</div>
+        <div class="node cm" id="n-cm">Channel manager</div>
+      </div>
+    </header>
+
+    <main>
+      <!-- B2B platform -->
+      <section class="col b2b">
+        <div class="card">
+          <h2>
+            <span class="grow">Search hotels</span>
+            <span class="seg" id="partner-seg">
+              <button data-p="a" class="on">Partner A</button>
+              <button data-p="b">Partner B</button>
+            </span>
+          </h2>
+          <div class="row">
+            <label
+              >Hotel
+              <select id="s-hotel"></select
+            ></label>
+          </div>
+          <div class="row r4">
+            <label>Check-in <input type="date" id="s-in" /></label>
+            <label>Check-out <input type="date" id="s-out" /></label>
+            <label>Adults <input type="number" id="s-adults" min="1" max="20" value="2" /></label>
+            <label>Rooms <input type="number" id="s-rooms" min="1" max="5" value="1" /></label>
+          </div>
+          <button class="primary" id="s-go">Search</button>
+          <div id="offers" style="margin-top: 10px"></div>
+        </div>
+
+        <div class="card">
+          <h2>Book</h2>
+          <div class="row r2">
+            <label>Guest name <input id="b-guest" value="Test Guest" maxlength="200" /></label>
+            <label
+              >How the hotel answers
+              <select id="b-mode">
+                <option value="">Channel manager decides</option>
+                <option value="[sim:delay=4000]">Confirm after 4 s (easy to watch)</option>
+                <option value="[sim:reject]">Hotel rejects</option>
+                <option value="[sim:never]">Hotel never answers</option>
+              </select>
+            </label>
+          </div>
+          <p class="hint">Pick an offer above and press <b>Book</b> on it.</p>
+        </div>
+
+        <div class="card">
+          <h2>My bookings</h2>
+          <div id="my-bookings"></div>
+        </div>
+
+        <div class="card">
+          <h2>Webhooks this platform received</h2>
+          <p class="hint">What the Universal API pushed to this B2B platform's webhook URL.</p>
+          <div id="p-events"></div>
+        </div>
+      </section>
+
+      <!-- Universal API -->
+      <section class="col ua">
+        <div class="card" style="flex: 1">
+          <h2>
+            <span class="grow">Messages through the Universal API</span>
+            <button class="small" id="tl-clear">Clear</button>
+            <button class="small" id="tl-all">Show older</button>
+          </h2>
+          <div class="legend">
+            <span style="--c: var(--b2b)">B2B platform → API</span>
+            <span style="--c: var(--ua)">API → webhook</span>
+            <span style="--c: var(--cm)">Channel manager → API</span>
+          </div>
+          <div class="tl" id="timeline"></div>
+        </div>
+      </section>
+
+      <!-- Channel manager -->
+      <section class="col cm">
+        <div class="card">
+          <h2>How the hotel answers bookings</h2>
+          <div class="row" style="grid-template-columns: auto 1fr; align-items: end">
+            <span class="seg" id="ack-seg">
+              <button data-m="confirm">Confirm</button>
+              <button data-m="reject">Reject</button>
+              <button data-m="never">Answer by hand</button>
+            </span>
+            <label
+              >Delay (ms) <input type="number" id="ack-delay" min="0" step="500" value="0"
+            /></label>
+          </div>
+          <div class="row" style="grid-template-columns: auto auto 1fr; align-items: center">
+            <button id="wh-toggle">Webhook endpoint: up</button>
+            <button id="cm-pull">Pull missed bookings</button>
+            <span class="hint" style="margin: 0">Turn the endpoint down, book, then pull.</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Bookings the hotel received</h2>
+          <div id="cm-bookings"></div>
+        </div>
+
+        <div class="card">
+          <h2>Change availability, price or restrictions</h2>
+          <div class="row r3">
+            <label
+              >Hotel
+              <select id="u-hotel"></select
+            ></label>
+            <label
+              >Room type
+              <select id="u-room"></select
+            ></label>
+            <label
+              >Rate plan
+              <select id="u-rate"></select
+            ></label>
+          </div>
+          <div class="row r3">
+            <label>From <input type="date" id="u-from" /></label>
+            <label>To <input type="date" id="u-to" /></label>
+            <label>&nbsp;<button id="u-dates">Use search dates</button></label>
+          </div>
+          <div class="row r4">
+            <label
+              >Rooms to sell <input type="number" id="u-count" min="0" placeholder="no change"
+            /></label>
+            <label>Price for <input type="number" id="u-adults" min="1" value="2" /></label>
+            <label
+              >Amount <input type="number" id="u-price" min="0" step="0.01" placeholder="no change"
+            /></label>
+            <label
+              >Stop sell
+              <select id="u-closed">
+                <option value="">no change</option>
+                <option value="true">close</option>
+                <option value="false">open</option>
+              </select>
+            </label>
+          </div>
+          <div class="row r4">
+            <label
+              >Min stay <input type="number" id="u-min" min="1" placeholder="no change"
+            /></label>
+          </div>
+          <button class="primary" id="u-send">Send ARI update</button>
+          <p class="hint" style="margin-top: 8px">
+            The channel manager pushes this to the Universal API. Search again on the left to see
+            it.
+          </p>
+        </div>
+      </section>
+    </main>
+    <div id="toast"></div>
+
+    <script>
+      const S = {
+        partner: 'a',
+        config: { partners: {} },
+        calls: [],
+        deliveries: [],
+        messages: [],
+        cmBookings: [],
+        cmDesk: { ackMode: {}, webhookDown: false },
+        cmState: { recentMessages: [] },
+        cmHotels: [],
+        offers: [],
+        cutoff: Date.now() - 10 * 60 * 1000,
+        seen: new Set(),
+        first: true,
+      };
+      const $ = (id) => document.getElementById(id);
+      const esc = (v) =>
+        String(v ?? '').replace(
+          /[&<>"']/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+        );
+      const fmtTime = (ms) => {
+        const d = new Date(ms);
+        return (
+          d.toLocaleTimeString([], { hour12: false }) +
+          '.' +
+          String(d.getMilliseconds()).padStart(3, '0')
+        );
+      };
+      const isoDate = (d) => d.toISOString().slice(0, 10);
+      const addDays = (date, n) => {
+        const d = new Date(date + 'T00:00:00Z');
+        d.setUTCDate(d.getUTCDate() + n);
+        return isoDate(d);
+      };
+
+      let toastTimer;
+      function toast(text, isErr = false) {
+        const t = $('toast');
+        t.textContent = text;
+        t.className = 'show' + (isErr ? ' err' : '');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => (t.className = ''), 3500);
+      }
+
+      async function call(path, { method = 'GET', body, headers = {} } = {}) {
+        const res = await fetch(path, {
+          method,
+          headers: body ? { 'Content-Type': 'application/json', ...headers } : headers,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        let json = null;
+        try {
+          json = await res.json();
+        } catch {
+          json = null;
+        }
+        return { status: res.status, body: json };
+      }
+      const errText = (r) =>
+        r.body?.error?.message
+          ? `${r.body.error.code}: ${r.body.error.message}`
+          : r.body?.error || `HTTP ${r.status}`;
+
+      /** Record a call the B2B platform made, for the timeline. */
+      function logCall(title, sub, status, detail) {
+        S.calls.push({
+          key: 'c:' + S.calls.length + ':' + Date.now(),
+          at: Date.now(),
+          from: 'b2b',
+          to: 'ua',
+          title,
+          sub,
+          status,
+          detail,
+        });
+        renderTimeline();
+      }
+
+      // ---------------------------------------------------------------- B2B platform
+      async function loadHotels() {
+        const all = [];
+        let cursor = null;
+        for (let i = 0; i < 20; i++) {
+          const r = await call(
+            `/api/partner/${S.partner}/properties?limit=100` +
+              (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+          );
+          if (r.status !== 200) {
+            toast('Could not load hotels: ' + errText(r), true);
+            break;
+          }
+          all.push(...r.body.data);
+          cursor = r.body.nextCursor;
+          if (!cursor) break;
+        }
+        const demo = all.filter((h) => !h.name.startsWith('Volume Hotel'));
+        const volume = all.filter((h) => h.name.startsWith('Volume Hotel'));
+        const opt = (h) => `<option value="${esc(h.id)}">${esc(h.name)} · ${esc(h.city)}</option>`;
+        $('s-hotel').innerHTML =
+          demo.map(opt).join('') +
+          (volume.length
+            ? `<optgroup label="Load-test hotels (no channel manager answers)">${volume.map(opt).join('')}</optgroup>`
+            : '');
+        if (!all.length) $('s-hotel').innerHTML = '<option value="">No hotels visible</option>';
+      }
+
+      async function search() {
+        const q = new URLSearchParams({
+          propertyIds: $('s-hotel').value,
+          checkIn: $('s-in').value,
+          checkOut: $('s-out').value,
+          adults: $('s-adults').value,
+          rooms: $('s-rooms').value,
+        });
+        const r = await call(`/api/partner/${S.partner}/availability?${q}`);
+        if (r.status !== 200) {
+          logCall('GET /availability', `→ ${r.status} ${errText(r)}`, 'err', r.body);
+          $('offers').innerHTML = `<div class="empty">${esc(errText(r))}</div>`;
+          return;
+        }
+        S.offers = r.body.properties[0]?.offers ?? [];
+        logCall(
+          'GET /availability (search)',
+          `${$('s-hotel').selectedOptions[0]?.text ?? ''} · ${q.get('checkIn')} → ${q.get('checkOut')} · ${q.get('adults')} adults → 200, ${S.offers.length} offer(s)`,
+          'ok',
+          r.body,
+        );
+        renderOffers();
+      }
+
+      function renderOffers() {
+        if (!S.offers.length) {
+          $('offers').innerHTML =
+            '<div class="empty">No offers for this stay (sold out, closed, or outside the loaded dates).</div>';
+          return;
+        }
+        $('offers').innerHTML = S.offers
+          .map((o, i) => {
+            const nights = o.nightlyPrices.map((n) => n.amount).join(' + ');
+            const cancel = o.cancellationPolicy.freeUntil
+              ? `free cancellation until ${o.cancellationPolicy.freeUntil}`
+              : 'non-refundable';
+            return `<div class="item">
+              <div class="top"><b>${esc(o.roomType.name)}</b>
+                <span class="price">${esc(o.total.amount)} ${esc(o.total.currency)}</span></div>
+              <div class="sub">${esc(o.ratePlan.name)} (${esc(o.ratePlan.mealPlan)}) · ${o.rooms} room(s) · ${o.available} left</div>
+              <div class="sub">per night ${esc(nights)} · ${esc(cancel)}</div>
+              <div class="actions"><button class="primary small" data-book="${i}">Book</button></div>
+            </div>`;
+          })
+          .join('');
+      }
+
+      async function book(i) {
+        const o = S.offers[i];
+        const adults = Number($('s-adults').value);
+        const rooms = Array.from({ length: o.rooms }, () => ({
+          guestName: $('b-guest').value || 'Test Guest',
+          adults,
+        }));
+        const body = {
+          offerId: o.offerId,
+          expectedTotal: o.total,
+          rooms,
+          partnerReference: 'UI-' + Date.now().toString(36).toUpperCase(),
+          specialRequests: $('b-mode').value,
+        };
+        const r = await call(`/api/partner/${S.partner}/bookings`, {
+          method: 'POST',
+          body,
+          headers: { 'Idempotency-Key': crypto.randomUUID() },
+        });
+        if (r.status === 201) {
+          logCall(
+            'POST /bookings',
+            `${o.roomType.name} · ${o.total.amount} ${o.total.currency} → 201, ${r.body.id} is ${r.body.status}`,
+            'ok',
+            { request: body, response: r.body },
+          );
+          toast(`Booked ${r.body.id}: pending until the hotel answers`);
+        } else {
+          logCall('POST /bookings', `→ ${r.status} ${errText(r)}`, 'err', {
+            request: body,
+            response: r.body,
+          });
+          toast(errText(r), true);
+        }
+        refreshFast();
+      }
+
+      async function cancelBooking(id) {
+        const r = await call(`/api/partner/${S.partner}/bookings/${id}/cancel`, {
+          method: 'POST',
+          body: { reason: 'Cancelled from the demo UI' },
+          headers: { 'Idempotency-Key': 'cancel-' + id },
+        });
+        const ok = r.status === 200;
+        logCall(
+          `POST /bookings/${id}/cancel`,
+          ok
+            ? `→ 200, ${r.body.status}, penalty ${r.body.penalty?.amount ?? '?'} ${r.body.penalty?.currency ?? ''}`
+            : `→ ${r.status} ${errText(r)}`,
+          ok ? 'ok' : 'err',
+          r.body,
+        );
+        if (!ok) toast(errText(r), true);
+        refreshFast();
+      }
+
+      const statusClass = (s) =>
+        ({
+          confirmed: 'ok',
+          cancelled: 'warn',
+          rejected: 'err',
+          pending: 'pending',
+          cancel_pending: 'pending',
+        })[s] ?? '';
+
+      function renderMyBookings(list) {
+        if (!list.length) {
+          $('my-bookings').innerHTML = '<div class="empty">No bookings yet.</div>';
+          return;
+        }
+        $('my-bookings').innerHTML = list
+          .map(
+            (b) => `<div class="item">
+              <div class="top"><b>${esc(b.property.name)}</b>
+                <span class="pill ${statusClass(b.status)}">${esc(b.status)}</span></div>
+              <div class="sub">${esc(b.id)} · ${esc(b.roomType.name)} · ${esc(b.checkIn)} → ${esc(b.checkOut)} · ${esc(b.total.amount)} ${esc(b.total.currency)}</div>
+              <div class="sub">hotel code: ${esc(b.hotelReservationCode ?? '—')}${b.penalty ? ` · penalty ${esc(b.penalty.amount)} ${esc(b.penalty.currency)}` : ''}</div>
+              ${b.status === 'confirmed' ? `<div class="actions"><button class="small" data-cancel="${esc(b.id)}">Cancel</button></div>` : ''}
+            </div>`,
+          )
+          .join('');
+      }
+
+      function renderPartnerEvents(events) {
+        if (!events.length) {
+          $('p-events').innerHTML = '<div class="empty">Nothing received yet.</div>';
+          return;
+        }
+        $('p-events').innerHTML = events
+          .slice(-8)
+          .reverse()
+          .map(
+            (e) => `<div class="item">
+              <div class="top"><b>${esc(e.event)}</b><span class="sub">${esc(fmtTime(Date.parse(e.at)))}</span></div>
+              <div class="sub">${esc(e.body?.bookingId ?? '')}${e.body?.hotelReservationCode ? ' · hotel code ' + esc(e.body.hotelReservationCode) : ''}${e.body?.reason ? ' · ' + esc(e.body.reason) : ''}</div>
+            </div>`,
+          )
+          .join('');
+      }
+
+      // ---------------------------------------------------------------- channel manager
+      function renderCmControls() {
+        const { ackMode = {}, webhookDown } = S.cmDesk;
+        for (const b of $('ack-seg').querySelectorAll('button')) {
+          b.classList.toggle('on', b.dataset.m === ackMode.mode);
+        }
+        if (document.activeElement !== $('ack-delay')) $('ack-delay').value = ackMode.delayMs ?? 0;
+        $('wh-toggle').textContent = `Webhook endpoint: ${webhookDown ? 'DOWN' : 'up'}`;
+        $('wh-toggle').classList.toggle('on', !!webhookDown);
+      }
+
+      function renderCmBookings() {
+        const list = [...S.cmBookings].reverse();
+        if (!list.length) {
+          $('cm-bookings').innerHTML = '<div class="empty">No bookings received yet.</div>';
+          return;
+        }
+        const ackedOk = (b, type) => b.acks.some((a) => a.type === type && a.status === 200);
+        $('cm-bookings').innerHTML = list
+          .slice(0, 12)
+          .map((b) => {
+            const c = b.created;
+            const room = c?.rooms?.[0];
+            const status = b.status === 'new' ? 'waiting for hotel' : b.status;
+            const cls = b.status === 'new' ? 'pending' : statusClass(b.status);
+            let actions = '';
+            if (c && !ackedOk(b, 'create')) {
+              actions = `<button class="primary small" data-ack="${esc(b.bookingId)}|create|confirm">Confirm</button>
+                <button class="small" data-ack="${esc(b.bookingId)}|create|reject">Reject</button>`;
+            } else if (b.cancelled && !ackedOk(b, 'cancel')) {
+              actions = `<button class="primary small" data-ack="${esc(b.bookingId)}|cancel|confirm">Confirm cancellation</button>
+                <button class="small" data-ack="${esc(b.bookingId)}|cancel|reject">Refuse cancellation</button>`;
+            }
+            return `<div class="item">
+              <div class="top"><b>${esc(c?.propertyCode ?? '')} · ${esc(room?.roomTypeCode ?? '')} / ${esc(room?.ratePlanCode ?? '')}</b>
+                <span class="pill ${cls}">${esc(status)}</span></div>
+              <div class="sub">${esc(b.bookingId)} · ${esc(c?.checkIn)} → ${esc(c?.checkOut)} · ${esc(room?.guestName)} · ${esc(room?.adults)} adults</div>
+              <div class="sub">${esc(c?.total?.amount)} ${esc(c?.total?.currency)} · from ${esc(c?.partner?.name)} (ref ${esc(c?.partnerReference ?? '—')})${b.reservationCode ? ' · our code ' + esc(b.reservationCode) : ''}${b.cancelled ? ' · cancellation received' : ''}</div>
+              ${actions ? `<div class="actions">${actions}</div>` : ''}
+            </div>`;
+          })
+          .join('');
+      }
+
+      async function setAckMode(mode) {
+        const r = await call('/api/cm/control/ack-mode', {
+          method: 'PUT',
+          body: { mode, delayMs: Number($('ack-delay').value) || 0 },
+        });
+        if (r.status !== 200) toast(errText(r), true);
+        refreshFast();
+      }
+
+      async function manualAck(bookingId, type, result) {
+        const r = await call('/api/cm/control/ack', {
+          method: 'POST',
+          body: {
+            bookingId,
+            type,
+            result,
+            ...(result === 'reject' ? { reason: 'Rejected by hand in the demo UI' } : {}),
+          },
+        });
+        if (r.status !== 200) toast(errText(r), true);
+        refreshFast();
+      }
+
+      function fillUpdateForm() {
+        const hotel = S.cmHotels.find((h) => h.property.propertyCode === $('u-hotel').value);
+        if (!hotel) return;
+        const room = $('u-room').value;
+        $('u-room').innerHTML = hotel.roomTypes
+          .map(
+            (r) =>
+              `<option value="${esc(r.roomTypeCode)}">${esc(r.roomTypeCode)} · ${esc(r.name)}</option>`,
+          )
+          .join('');
+        if (hotel.roomTypes.some((r) => r.roomTypeCode === room)) $('u-room').value = room;
+        const plans = hotel.ratePlans.filter((p) => p.roomTypeCodes.includes($('u-room').value));
+        $('u-rate').innerHTML = plans
+          .map(
+            (p) =>
+              `<option value="${esc(p.ratePlanCode)}">${esc(p.ratePlanCode)} · ${esc(p.name)}</option>`,
+          )
+          .join('');
+      }
+
+      async function sendUpdate() {
+        const change = {
+          propertyCode: $('u-hotel').value,
+          roomTypeCode: $('u-room').value,
+          ratePlanCode: $('u-rate').value,
+          dateFrom: $('u-from').value,
+          dateTo: $('u-to').value || $('u-from').value,
+        };
+        if ($('u-count').value !== '') change.count = Number($('u-count').value);
+        if ($('u-price').value !== '') {
+          change.prices = [
+            { adults: Number($('u-adults').value), amount: Number($('u-price').value).toFixed(2) },
+          ];
+        }
+        const restrictions = {};
+        if ($('u-closed').value) restrictions.closed = $('u-closed').value === 'true';
+        if ($('u-min').value !== '') restrictions.minStay = Number($('u-min').value);
+        if (Object.keys(restrictions).length) change.restrictions = restrictions;
+        if (change.count === undefined && !change.prices && !change.restrictions) {
+          toast('Fill in rooms to sell, a price, stop sell or min stay', true);
+          return;
+        }
+        $('u-send').disabled = true;
+        const r = await call('/api/cm/control/update', { method: 'POST', body: change });
+        $('u-send').disabled = false;
+        if (r.status === 200) {
+          toast(`ARI update ${r.body.result?.status ?? 'sent'} · now search again on the left`);
+        } else {
+          toast(errText(r), true);
+        }
+        refreshFast();
+      }
+
+      // ---------------------------------------------------------------- timeline
+      const LANE = { b2b: 0, ua: 1, cm: 2 };
+      const LANE_POS = [6, 50, 94];
+      const COLOR = { b2b: 'var(--b2b)', ua: 'var(--ua)', cm: 'var(--cm)' };
+
+      function partnerLabel(id) {
+        if (id === S.config.partners.a) return 'Partner A';
+        if (id === S.config.partners.b) return 'Partner B';
+        return 'partner ' + id;
+      }
+
+      function buildEvents() {
+        const ev = [...S.calls];
+        for (const d of S.deliveries) {
+          const toCm = d.targetType === 'provider';
+          const state =
+            d.status === 'delivered'
+              ? 'ok'
+              : d.status === 'failed'
+                ? 'err'
+                : d.attempts > 0
+                  ? 'warn'
+                  : 'pending';
+          ev.push({
+            key: 'd:' + d.id,
+            at: Date.parse(d.createdAt),
+            from: 'ua',
+            to: toCm ? 'cm' : 'b2b',
+            title: `Webhook ${d.event}`,
+            sub: `to ${toCm ? 'channel manager' : partnerLabel(d.targetId)} · ${d.status}${d.attempts ? `, ${d.attempts} attempt(s)` : ''}${d.lastError ? ' · ' + d.lastError : ''}`,
+            status: state,
+            pill: d.status,
+            detail: d.payload,
+          });
+        }
+        for (const b of S.cmBookings) {
+          b.acks.forEach((a, i) => {
+            ev.push({
+              key: `a:${b.bookingId}:${i}`,
+              at: Date.parse(a.at),
+              from: 'cm',
+              to: 'ua',
+              title: `POST /provider/bookings/…/ack (${a.type} ${a.result})`,
+              sub: `${b.bookingId}${a.reservationCode ? ' · hotel code ' + a.reservationCode : ''}${a.reason ? ' · ' + a.reason : ''} → ${a.status}`,
+              status: a.status !== 200 ? 'err' : a.result === 'confirmed' ? 'ok' : 'warn',
+              pill: a.result,
+              detail: a,
+            });
+          });
+        }
+        const sent = new Map((S.cmState.recentMessages ?? []).map((m) => [m.id, m]));
+        for (const m of S.messages) {
+          if (S.config.providerId && m.providerId !== S.config.providerId) continue;
+          const s = sent.get(m.id);
+          const items = s?.items
+            ? Object.entries(s.items)
+                .filter(([, n]) => n > 0)
+                .map(([k, n]) => `${n} ${k}`)
+                .join(', ')
+            : '';
+          ev.push({
+            key: 'm:' + m.id,
+            at: Date.parse(m.receivedAt),
+            from: 'cm',
+            to: 'ua',
+            title: `POST /provider/properties/${s?.propertyCode ?? '…'}/ari`,
+            sub: `${items ? items + ' · ' : ''}${m.status}${m.status === 'processed' ? `, ${m.appliedCount} applied, ${m.skippedCount} skipped` : ''}${m.error ? ' · ' + (m.error.code ?? JSON.stringify(m.error)) : ''}`,
+            status: m.status === 'processed' ? 'ok' : m.status === 'failed' ? 'err' : 'pending',
+            pill: m.status,
+            detail: { ...m, sentByChannelManager: s ?? null },
+          });
+        }
+        return ev.filter((e) => e.at >= S.cutoff).sort((a, b) => b.at - a.at);
+      }
+
+      function lanesHtml(from, to) {
+        const a = LANE_POS[LANE[from]];
+        const b = LANE_POS[LANE[to]];
+        const left = Math.min(a, b);
+        const dir = b > a ? 'right' : 'left';
+        return `<div class="lanes"><i class="l0"></i><i class="l1"></i><i class="l2"></i>
+          <div class="arrow ${dir}" style="left:${left}%;width:${Math.abs(b - a)}%;background:${COLOR[from]};border-color:${COLOR[from]}"></div></div>`;
+      }
+
+      function renderTimeline() {
+        const events = buildEvents();
+        const fresh = [];
+        for (const e of events) {
+          if (!S.seen.has(e.key)) {
+            S.seen.add(e.key);
+            if (!S.first) fresh.push(e);
+          }
+        }
+        S.first = false;
+        const freshKeys = new Set(fresh.map((e) => e.key));
+        const open = new Set(
+          [...document.querySelectorAll('#timeline details[open]')].map((d) => d.dataset.key),
+        );
+        $('timeline').innerHTML = events.length
+          ? events
+              .slice(0, 150)
+              .map(
+                (e) => `<div class="ev${freshKeys.has(e.key) ? ' fresh' : ''}">
+              <time>${esc(fmtTime(e.at))}</time>
+              ${lanesHtml(e.from, e.to)}
+              <div class="what">
+                <div><b>${esc(e.title)}</b> ${e.pill ? `<span class="pill ${e.status}">${esc(e.pill)}</span>` : ''}</div>
+                <div class="sub">${esc(e.sub)}</div>
+                ${e.detail ? `<details data-key="${esc(e.key)}"${open.has(e.key) ? ' open' : ''}><summary>payload</summary><pre></pre></details>` : ''}
+              </div></div>`,
+              )
+              .join('')
+          : '<div class="empty">Nothing yet. Search and book on the left, or send an ARI update on the right.</div>';
+        const byKey = new Map(events.map((e) => [e.key, e]));
+        for (const d of document.querySelectorAll('#timeline details')) {
+          d.querySelector('pre').textContent = JSON.stringify(
+            byKey.get(d.dataset.key)?.detail,
+            null,
+            2,
+          );
+        }
+        fresh
+          .sort((a, b) => a.at - b.at)
+          .forEach((e, i) => setTimeout(() => animate(e.from, e.to), i * 450));
+      }
+
+      function nodeCenter(lane) {
+        const strip = $('strip').getBoundingClientRect();
+        const n = $('n-' + lane).getBoundingClientRect();
+        return n.left + n.width / 2 - strip.left;
+      }
+
+      function drawWires() {
+        for (const w of document.querySelectorAll('.wire')) w.remove();
+        const strip = $('strip');
+        const pairs = [
+          ['b2b', 'ua'],
+          ['ua', 'cm'],
+        ];
+        for (const [a, b] of pairs) {
+          const w = document.createElement('div');
+          w.className = 'wire';
+          w.style.left = nodeCenter(a) + 'px';
+          w.style.width = nodeCenter(b) - nodeCenter(a) + 'px';
+          strip.appendChild(w);
+        }
+      }
+
+      function animate(from, to) {
+        const strip = $('strip');
+        const dot = document.createElement('div');
+        dot.className = 'dot';
+        dot.style.background = COLOR[from];
+        dot.style.left = nodeCenter(from) + 'px';
+        strip.appendChild(dot);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => (dot.style.left = nodeCenter(to) + 'px')),
+        );
+        setTimeout(() => {
+          dot.remove();
+          $('n-' + to).classList.add('pulse');
+          setTimeout(() => $('n-' + to).classList.remove('pulse'), 400);
+        }, 950);
+      }
+
+      // ---------------------------------------------------------------- polling
+      let busy = false;
+      async function refreshFast() {
+        if (busy) return;
+        busy = true;
+        try {
+          const [del, msg, cmB, cmS, mine, pev] = await Promise.all([
+            call('/api/admin/webhook-deliveries?limit=60'),
+            call('/api/admin/messages?limit=60'),
+            call('/api/cm/control/bookings'),
+            call('/api/cm/state'),
+            call(`/api/partner/${S.partner}/bookings?limit=12`),
+            call(`/api/partner-events/${S.partner}`),
+          ]);
+          if (del.status === 200) S.deliveries = del.body.data;
+          if (msg.status === 200) S.messages = msg.body.data;
+          if (cmB.status === 200) {
+            S.cmBookings = cmB.body.bookings;
+            S.cmDesk = cmB.body;
+          }
+          if (cmS.status === 200) S.cmState = cmS.body;
+          renderTimeline();
+          renderCmControls();
+          renderCmBookings();
+          if (mine.status === 200) renderMyBookings(mine.body.data);
+          if (pev.status === 200) renderPartnerEvents(pev.body.events);
+        } catch (err) {
+          console.error(err);
+        } finally {
+          busy = false;
+        }
+      }
+
+      // ---------------------------------------------------------------- wiring
+      document.addEventListener('click', (e) => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        if (t.dataset.book !== undefined) book(Number(t.dataset.book));
+        else if (t.dataset.cancel) cancelBooking(t.dataset.cancel);
+        else if (t.dataset.ack) manualAck(...t.dataset.ack.split('|'));
+        else if (t.dataset.m) setAckMode(t.dataset.m);
+        else if (t.dataset.p) {
+          S.partner = t.dataset.p;
+          for (const b of $('partner-seg').querySelectorAll('button')) {
+            b.classList.toggle('on', b.dataset.p === S.partner);
+          }
+          S.offers = [];
+          renderOffers();
+          loadHotels();
+          refreshFast();
+        }
+      });
+      $('s-go').onclick = search;
+      $('u-send').onclick = sendUpdate;
+      $('u-hotel').onchange = fillUpdateForm;
+      $('u-room').onchange = fillUpdateForm;
+      $('u-dates').onclick = () => {
+        $('u-from').value = $('s-in').value;
+        $('u-to').value = addDays($('s-out').value, -1);
+      };
+      $('s-in').onchange = () => {
+        if ($('s-out').value <= $('s-in').value) $('s-out').value = addDays($('s-in').value, 2);
+      };
+      $('ack-delay').onchange = () => setAckMode(S.cmDesk.ackMode?.mode ?? 'confirm');
+      $('wh-toggle').onclick = async () => {
+        await call(
+          `/api/cm/control/chaos/${S.cmDesk.webhookDown ? 'webhook_up' : 'webhook_down'}`,
+          {
+            method: 'POST',
+            body: {},
+          },
+        );
+        refreshFast();
+      };
+      $('cm-pull').onclick = async () => {
+        const r = await call('/api/cm/control/chaos/pull', { method: 'POST', body: {} });
+        toast(
+          r.status === 200 ? `Pulled ${r.body.handled} booking event(s)` : errText(r),
+          r.status !== 200,
+        );
+        refreshFast();
+      };
+      $('tl-clear').onclick = () => {
+        S.cutoff = Date.now();
+        S.calls = [];
+        renderTimeline();
+      };
+      $('tl-all').onclick = () => {
+        S.cutoff = 0;
+        renderTimeline();
+      };
+      window.addEventListener('resize', drawWires);
+
+      (async function start() {
+        const today = isoDate(new Date());
+        $('s-in').value = addDays(today, 90);
+        $('s-out').value = addDays(today, 92);
+        $('u-from').value = $('s-in').value;
+        $('u-to').value = addDays($('s-out').value, -1);
+        drawWires();
+        const cfg = await call('/api/config');
+        if (cfg.status === 200) S.config = cfg.body;
+        const hotels = await call('/api/cm/control/hotels');
+        if (hotels.status === 200) {
+          S.cmHotels = hotels.body.hotels;
+          $('u-hotel').innerHTML = S.cmHotels
+            .map(
+              (h) =>
+                `<option value="${esc(h.property.propertyCode)}">${esc(h.property.propertyCode)} · ${esc(h.property.name)}</option>`,
+            )
+            .join('');
+          fillUpdateForm();
+        }
+        await loadHotels();
+        await refreshFast();
+        setInterval(refreshFast, 1500);
+      })();
+    </script>
+  </body>
+</html>

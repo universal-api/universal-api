@@ -139,6 +139,12 @@ export function createSimulator({
       status: response.status,
       id: response.body?.id ?? null,
       error: response.status >= 400 ? response.body?.error : undefined,
+      at: new Date().toISOString(),
+      items: {
+        availability: lists.availability?.length ?? 0,
+        rates: lists.rates?.length ?? 0,
+        restrictions: lists.restrictions?.length ?? 0,
+      },
     };
     sentMessages.push(record);
     if (sentMessages.length > 500) sentMessages.shift();
@@ -174,6 +180,9 @@ export function createSimulator({
 
   return {
     hotels: () => hotels.map((h) => h.propertyCode),
+
+    /** The codes this CM uses for its hotels, room types and rate plans (for the demo UI). */
+    catalog: () => hotels.map((h) => publicProduct(h)),
 
     /** Product sync: property, room types, rate plans. */
     async syncProduct(code) {

@@ -1,0 +1,529 @@
+{
+  "info": {
+    "name": "Universal API - Partner (B2B)",
+    "description": "Test the Universal API as a B2B partner. Set the collection variable apiKey (and apiKeyB for the isolation test), then run the requests in the 'Happy path' folder in order. Scripts copy ids from one response into the next request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "exec": [
+          "// Fills propertyId and offerId by itself when an earlier step was skipped.",
+          "// Reads variables from any scope (environment, collection, global) and writes back to each scope that has them.",
+          "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+          "const get = (k) => pm.variables.get(k);",
+          "const raw = (pm.request.body && pm.request.body.raw) || '';",
+          "const needsOffer = raw.includes('{{offerId}}');",
+          "const needsProperty = needsOffer || pm.request.url.toString().includes('{{propertyId}}');",
+          "const base = get('baseUrl');",
+          "const header = [{ key: 'Authorization', value: 'Bearer ' + get('apiKey') }];",
+          "",
+          "function getJson(url, done) {",
+          "  pm.sendRequest({ url: url, method: 'GET', header: header }, function (err, res) {",
+          "    if (err) { console.error('Request failed', url, err); return; }",
+          "    if (res.code !== 200) { console.error('Got', res.code, 'from', url, res.text()); return; }",
+          "    done(res.json());",
+          "  });",
+          "}",
+          "",
+          "function ensureOffer() {",
+          "  if (!needsOffer || get('offerId')) return;",
+          "  const url = base + '/availability?propertyIds=' + get('propertyId') + '&checkIn=' + get('checkIn') +",
+          "    '&checkOut=' + get('checkOut') + '&adults=' + get('adults') + '&rooms=1';",
+          "  getJson(url, function (j) {",
+          "    const hotel = (j.properties || [])[0];",
+          "    if (!hotel || hotel.offers.length === 0) { console.error('No offers for these dates; change checkIn/checkOut'); return; }",
+          "    const offer = hotel.offers.find(function (o) { return o.cancellationPolicy.freeUntil; }) || hotel.offers[0];",
+          "    save('offerId', offer.offerId);",
+          "    save('expectedAmount', offer.total.amount);",
+          "    save('currency', offer.total.currency);",
+          "    console.log('Auto-searched offer', offer.roomType.name, '/', offer.ratePlan.name, offer.total.amount, offer.total.currency);",
+          "  });",
+          "}",
+          "",
+          "if (needsProperty && !get('propertyId')) {",
+          "  getJson(base + '/properties?countryCode=GE&city=Tbilisi&limit=100', function (j) {",
+          "    const hotel = j.data.find(function (h) { return !h.name.startsWith('Volume'); }) || j.data[0];",
+          "    if (!hotel) { console.error('No hotels visible to this key'); return; }",
+          "    save('propertyId', hotel.id);",
+          "    console.log('Auto-picked hotel', hotel.id, hotel.name);",
+          "    ensureOffer();",
+          "  });",
+          "} else {",
+          "  ensureOffer();",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/v1"
+    },
+    {
+      "key": "apiKey",
+      "value": "PASTE_PARTNER_A_API_KEY"
+    },
+    {
+      "key": "apiKeyB",
+      "value": "PASTE_PARTNER_B_API_KEY"
+    },
+    {
+      "key": "propertyId",
+      "value": ""
+    },
+    {
+      "key": "checkIn",
+      "value": "2027-03-10"
+    },
+    {
+      "key": "checkOut",
+      "value": "2027-03-12"
+    },
+    {
+      "key": "adults",
+      "value": "2"
+    },
+    {
+      "key": "offerId",
+      "value": ""
+    },
+    {
+      "key": "expectedAmount",
+      "value": ""
+    },
+    {
+      "key": "currency",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "idemKey",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Happy path",
+      "item": [
+        {
+          "name": "0. Health (no key needed)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "1. List hotels in Tbilisi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const hotels = pm.response.json().data;",
+                  "const hotel = hotels.find(h => !h.name.startsWith('Volume')) || hotels[0];",
+                  "if (hotel) {",
+                  "  save('propertyId', hotel.id);",
+                  "  console.log('Saved propertyId', hotel.id, hotel.name);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/properties?countryCode=GE&city=Tbilisi&limit=100",
+              "host": ["{{baseUrl}}"],
+              "path": ["properties"],
+              "query": [
+                {
+                  "key": "countryCode",
+                  "value": "GE"
+                },
+                {
+                  "key": "city",
+                  "value": "Tbilisi"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2. Hotel details (room types, rate plans)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/properties/{{propertyId}}"
+          }
+        },
+        {
+          "name": "3. Raw ARI calendar (max 31 days)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/properties/{{propertyId}}/ari?from={{checkIn}}&to={{checkOut}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["properties", "{{propertyId}}", "ari"],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{checkIn}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{checkOut}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "4. Search offers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "pm.test('200 OK', () => pm.response.to.have.status(200));",
+                  "const hotel = (pm.response.json().properties || [])[0];",
+                  "pm.test('Hotel has offers', () => pm.expect(hotel && hotel.offers.length).to.be.above(0));",
+                  "if (!hotel || hotel.offers.length === 0) {",
+                  "  console.error('No offers: check propertyId, dates and the response body');",
+                  "} else {",
+                  "  const offer = hotel.offers.find(o => o.cancellationPolicy.freeUntil) || hotel.offers[0];",
+                  "  save('offerId', offer.offerId);",
+                  "  save('expectedAmount', offer.total.amount);",
+                  "  save('currency', offer.total.currency);",
+                  "  console.log('Saved offer', offer.roomType.name, '/', offer.ratePlan.name, offer.total.amount, offer.total.currency);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/availability?propertyIds={{propertyId}}&checkIn={{checkIn}}&checkOut={{checkOut}}&adults={{adults}}&rooms=1",
+              "host": ["{{baseUrl}}"],
+              "path": ["availability"],
+              "query": [
+                {
+                  "key": "propertyIds",
+                  "value": "{{propertyId}}",
+                  "description": "Comma-separated, up to 50"
+                },
+                {
+                  "key": "checkIn",
+                  "value": "{{checkIn}}"
+                },
+                {
+                  "key": "checkOut",
+                  "value": "{{checkOut}}"
+                },
+                {
+                  "key": "adults",
+                  "value": "{{adults}}",
+                  "description": "Adults per room"
+                },
+                {
+                  "key": "childAges",
+                  "value": "4,9",
+                  "disabled": true
+                },
+                {
+                  "key": "rooms",
+                  "value": "1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "5. Book the offer",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "save('idemKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test('Booking starts pending', () => pm.expect(b.status).to.eql('pending'));",
+                  "if (pm.response.code === 201) save('bookingId', b.id);",
+                  "console.log('Saved bookingId', b.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"expectedTotal\": { \"amount\": \"{{expectedAmount}}\", \"currency\": \"{{currency}}\" },\n  \"rooms\": [ { \"guestName\": \"Test Guest\", \"adults\": {{adults}} } ],\n  \"partnerReference\": \"POSTMAN-1\",\n  \"specialRequests\": \"\"\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "5b. Same request again (same Idempotency-Key) - no second booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "pm.test('Same booking id returned', () => pm.expect(pm.response.json().id).to.eql(pm.variables.get('bookingId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idemKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"expectedTotal\": { \"amount\": \"{{expectedAmount}}\", \"currency\": \"{{currency}}\" },\n  \"rooms\": [ { \"guestName\": \"Test Guest\", \"adults\": {{adults}} } ],\n  \"partnerReference\": \"POSTMAN-1\",\n  \"specialRequests\": \"\"\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "6. Get booking (wait 2-3 s: pending -> confirmed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const b = pm.response.json();",
+                  "console.log('Status', b.status, 'hotel code', b.hotelReservationCode);",
+                  "pm.test('Hotel answered', () => pm.expect(b.status).to.be.oneOf(['confirmed', 'rejected']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/bookings/{{bookingId}}"
+          }
+        },
+        {
+          "name": "7. List my bookings",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/bookings?limit=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "confirmed",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "8. Cancel booking (then repeat step 6: cancel_pending -> cancelled)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "cancel-{{bookingId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"reason\": \"Guest changed plans\" }"
+            },
+            "url": "{{baseUrl}}/bookings/{{bookingId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Error cases (run step 4 first for a fresh offer)",
+      "item": [
+        {
+          "name": "Wrong API key -> 401",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "ua_test_wrong",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/properties"
+          }
+        },
+        {
+          "name": "Price changed -> 409 price_changed",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"expectedTotal\": { \"amount\": \"1.00\", \"currency\": \"{{currency}}\" },\n  \"rooms\": [ { \"guestName\": \"Test Guest\", \"adults\": {{adults}} } ]\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "Hotel rejects (mock CM marker) -> booking ends rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const save = (k, x) => { pm.collectionVariables.set(k, x); if (pm.environment.has(k)) pm.environment.set(k, x); if (pm.globals.has(k)) pm.globals.set(k, x); pm.variables.set(k, x); };",
+                  "if (pm.response.code === 201) save('bookingId', pm.response.json().id);",
+                  "console.log('Now run step 6 to see status rejected');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"expectedTotal\": { \"amount\": \"{{expectedAmount}}\", \"currency\": \"{{currency}}\" },\n  \"rooms\": [ { \"guestName\": \"Test Guest\", \"adults\": {{adults}} } ],\n  \"specialRequests\": \"[sim:reject]\"\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "Too many adults for the offer -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": \"{{offerId}}\",\n  \"expectedTotal\": { \"amount\": \"{{expectedAmount}}\", \"currency\": \"{{currency}}\" },\n  \"rooms\": [ { \"guestName\": \"Test Guest\", \"adults\": 7 } ]\n}"
+            },
+            "url": "{{baseUrl}}/bookings"
+          }
+        },
+        {
+          "name": "Search: check-out before check-in -> 400",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/availability?propertyIds={{propertyId}}&checkIn={{checkOut}}&checkOut={{checkIn}}&adults=2"
+          }
+        },
+        {
+          "name": "Partner B reads partner A's booking -> 404",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{apiKeyB}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/bookings/{{bookingId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

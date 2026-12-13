@@ -1,6 +1,7 @@
 /**
  * Mock channel manager (port 4001). Control API:
  *   GET  /health, GET /state
+ *   GET  /control/hotels       hotels with their room type and rate plan codes
  *   POST /control/sync         { propertyCodes? }   product sync + full ARI load
  *   POST /control/load         { propertyCode, days? }
  *   POST /control/update       { propertyCode, roomTypeCode, ratePlanCode?, dateFrom, dateTo?,
@@ -47,6 +48,7 @@ export function createRoutes(simulator, extraRoutes = {}, extraChaos = {}) {
   return {
     'GET /health': async () => [200, { status: 'ok' }],
     'GET /state': async () => [200, simulator.state()],
+    'GET /control/hotels': async () => [200, { hotels: simulator.catalog() }],
     'POST /control/sync': async (_req, raw) => {
       const { propertyCodes } = parseJson(raw);
       return [200, { results: await simulator.syncAll(propertyCodes) }];
